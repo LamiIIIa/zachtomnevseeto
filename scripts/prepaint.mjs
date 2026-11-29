@@ -90,7 +90,34 @@ function installTextPrepaint() {
   document.addEventListener('DOMContentLoaded', function () { reserveQuotes(); observer.disconnect() }, {once:true});
 }
 
+function installVoteSpoilerPrepaint() {
+  var selector = '.post-content .spoiler-box:not(.sp-for-vote):not([data-fd-ordinary-spoiler])'
+  function classify(box) {
+    var heading = box.querySelector(':scope > div[onclick*="toggle"]')
+    var label = heading && heading.textContent.trim()
+    if (heading && box.querySelector(':scope > blockquote') && label !== '+' && label !== 'Open For Vote') {
+      box.setAttribute('data-fd-ordinary-spoiler', '')
+    }
+  }
+  function inspect(node) {
+    if (node.matches && node.matches(selector)) classify(node)
+    if (node.querySelectorAll) node.querySelectorAll(selector).forEach(classify)
+  }
+  var observer = new MutationObserver(function (records) {
+    records.forEach(function (record) {
+      var parent = record.target.nodeType === 1 ? record.target : record.target.parentElement
+      var box = parent && parent.closest(selector)
+      if (box) classify(box)
+      record.addedNodes.forEach(inspect)
+    })
+  })
+  observer.observe(document.documentElement, {childList:true,characterData:true,subtree:true})
+  inspect(document)
+}
+
 const css = `
+.post-content .spoiler-box:not(.sp-for-vote):not([data-fd-ordinary-spoiler]):has(> div[onclick*="toggle"]) > blockquote,
+.post-content .spoiler-box.sp-for-vote > blockquote.no-visible {display:none!important;}
 .punbb .post-content .quote-box.fd-quote-reserved:not(.with-avatar) > cite {visibility:hidden;}
 @media(min-width:701px){.punbb .post-content .quote-box.fd-quote-reserved:not(.spoiler-box){padding-left:45px!important;}}
 @media(max-width:700px){.punbb .post-content .quote-box.fd-quote-reserved:not(.spoiler-box){padding:10px 10px 5px!important;}}
@@ -107,5 +134,5 @@ const css = `
 
 export function renderPrepaint(fontUrls = []) {
   const fonts = [...new Set(fontUrls)].map(url => `<link data-forum-text-font rel="preload" as="font" type="font/woff2" crossorigin="anonymous" fetchpriority="high" href="${url.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`).join('\n')
-  return `<!-- forum-prepaint:start -->\n${fonts}\n<style id="forum-prepaint-style">${css}</style>\n<script>(${installTextPrepaint.toString()})();\n(${installPrepaint.toString()})();</script>\n<!-- forum-prepaint:end -->`
+  return `<!-- forum-prepaint:start -->\n${fonts}\n<style id="forum-prepaint-style">${css}</style>\n<script>(${installVoteSpoilerPrepaint.toString()})();\n(${installTextPrepaint.toString()})();\n(${installPrepaint.toString()})();</script>\n<!-- forum-prepaint:end -->`
 }
