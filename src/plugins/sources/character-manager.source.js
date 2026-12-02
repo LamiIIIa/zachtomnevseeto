@@ -865,7 +865,8 @@ function akatsukiNetwork() {
     if(!uid)throw Error('Не найден профиль автора p'+pid+'.');
     const seen=new Set();
     return blocks.map((block,index)=>{
-      const match=/^[ \t]*Вычесть:[ \t]*([\d ]+)\s*\n\s*Поле:[ \t]*([^\n]+)\s*\n\s*Комментарий:[ \t]*([^\n]+)(?:\n\s*LOTTERY-DEBIT:([a-f\d-]{36}))?/i.exec(block);
+      const entry=block.trim().replace(/\n[ \t]*Добавлено[ \t]+(?:спустя|через)[^\n]+:\s*$/i,'');
+      const match=/^[ \t]*Вычесть:[ \t]*([\d ]+)\s*\n\s*Поле:[ \t]*([^\n]+)\s*\n\s*Комментарий:[ \t]*([^\n]+)(?:\n\s*LOTTERY-DEBIT:([a-f\d-]{36}))?\s*$/i.exec(entry);
       if(!match)throw Error('Неверный формат заявки p'+pid+', запись '+(index+1)+'.');
       if(!/^кошел[её]к$/i.test(match[2].trim()))throw Error('Поддерживается только поле «Кошелек».');
       const amount=Number(match[1].replace(/ /g,''));
