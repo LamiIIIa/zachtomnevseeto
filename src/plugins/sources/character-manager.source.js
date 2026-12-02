@@ -784,7 +784,7 @@ function akatsukiNetwork() {
     function cacheServicePosts(doc,topic){const found=[];for(const content of doc.querySelectorAll('.post-content')){const id=content.closest('.post')?.id?.match(/^p(\d+)$/)?.[1];if(id){const record={id,content,topicId:String(topic)};servicePostCache.set(id,record);found.push(record);}}return found;}
     async function postById(id,fresh=false){
       if(!fresh&&servicePostCache.get(String(id))?.topicId==='550')return servicePostCache.get(String(id));
-      const doc=await page('/viewtopic.php?pid='+num(id,'ID служебного поста',1));servicePage(doc,550);const found=cacheServicePosts(doc,550).find(record=>record.id===String(id));if(!found){const error=Error('Служебный пост p'+id+' не найден.');if(doc.querySelector('#topic_t550 .post-content'))error.status=404;throw error;}return found;
+      const doc=await page('/viewtopic.php?pid='+num(id,'ID служебного поста',1));servicePage(doc,550);const found=cacheServicePosts(doc,550).find(record=>record.id===String(id));if(!found){const error=Error('Служебный пост p'+id+' не найден.');const info=doc.querySelector('#pun-message #pun-main .info')?.textContent.trim()||'';if(doc.querySelector('#topic_t550 .post-content')||/Ссылка, по которой Вы пришли, неверная или устаревшая\.?$/i.test(info))error.status=404;throw error;}return found;
     }
     async function postsFrom(topic,after='0'){
       servicePostCache.clear();if(!Number(after))return posts(topic);
