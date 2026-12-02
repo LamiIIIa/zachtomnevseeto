@@ -784,7 +784,7 @@ function akatsukiNetwork() {
     function cacheServicePosts(doc,topic){const found=[];for(const content of doc.querySelectorAll('.post-content')){const id=content.closest('.post')?.id?.match(/^p(\d+)$/)?.[1];if(id){const record={id,content,topicId:String(topic)};servicePostCache.set(id,record);found.push(record);}}return found;}
     async function postById(id,fresh=false){
       if(!fresh&&servicePostCache.get(String(id))?.topicId==='550')return servicePostCache.get(String(id));
-      const doc=await page('/viewtopic.php?pid='+num(id,'ID служебного поста',1));servicePage(doc,550);const found=cacheServicePosts(doc,550).find(record=>record.id===String(id));if(!found)throw Error('Служебный пост p'+id+' не найден.');return found;
+      const doc=await page('/viewtopic.php?pid='+num(id,'ID служебного поста',1));servicePage(doc,550);const found=cacheServicePosts(doc,550).find(record=>record.id===String(id));if(!found){const error=Error('Служебный пост p'+id+' не найден.');if(doc.querySelector('#topic_t550 .post-content'))error.status=404;throw error;}return found;
     }
     async function postsFrom(topic,after='0'){
       servicePostCache.clear();if(!Number(after))return posts(topic);
@@ -793,7 +793,7 @@ function akatsukiNetwork() {
       const first=servicePage(doc,topic),queue=[{number:first,doc}],visited=new Set(),found=new Map();
       while(queue.length){const item=queue.shift();if(visited.has(item.number))continue;visited.add(item.number);if(visited.size>200)throw Error('Слишком много новых страниц служебной темы.');
         const current=item.doc||await page('/viewtopic.php?id='+topic+'&p='+item.number);servicePage(current,topic);
-        const rows=cacheServicePosts(current,topic);if(!rows.length)throw Error('Страница служебной темы недоступна.');rows.filter(record=>Number(record.id)>Number(after)).forEach(record=>found.set(record.id,record));
+        const rows=cacheServicePosts(current,topic);if(!rows.length)throw Error('Страница служебной темы недоступна.');rows.filter(record=>Number(record.id)>=Number(after)).forEach(record=>found.set(record.id,record));
         for(const a of current.querySelectorAll('.pagelink a[href],.pagination a[href]')){const u=new URL(a.getAttribute('href'),base),number=Number(u.searchParams.get('p')||1);if(u.origin===origin&&u.pathname==='/viewtopic.php'&&u.searchParams.get('id')===String(topic)&&number>first&&!visited.has(number)&&!queue.some(item=>item.number===number))queue.push({number});}
         queue.sort((a,b)=>a.number-b.number);
       }
@@ -850,26 +850,35 @@ function akatsukiNetwork() {
     if(!/^[1-9]\d*$/.test(id)||!Number.isSafeInteger(Number(id)))throw Error('Текущий игрок: укажите положительный ID профиля.');
     return id;
   }
-  function serviceRequest(record,base='https://akatsukigood.forum.cool') {
+  function serviceRequests(record,base='https://akatsukigood.forum.cool') {
     const content=record.content.cloneNode(true);
     content.querySelectorAll('.post-sig,.signature,.post-signature,blockquote,.quote-box,script,style,pre,code').forEach(n=>n.remove());
     content.querySelectorAll('br').forEach(n=>n.replaceWith('\n'));
     content.querySelectorAll('p,div').forEach(n=>n.appendChild(content.ownerDocument.createTextNode('\n')));
     const text=content.textContent.replace(/\u00a0/g,' ').trim();
-    if(!/^Вычесть\s*:/im.test(text))return null;
-    const match=/^\s*Вычесть:\s*([\d ]+)\s*\n\s*Поле:\s*([^\n]+)\s*\n\s*Комментарий:\s*([^\n]+)\s*$/i.exec(text);
-    if(!match)throw Error('Неверный формат заявки p'+record.id+'.');
-    if(!/^кошел[её]к$/i.test(match[2].trim()))throw Error('Поддерживается только поле «Кошелек».');
-    const amount=Number(match[1].replace(/ /g,''));
-    if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Неверная сумма списания.');
+    const blocks=text.split(/(?=^[ \t]*Вычесть[ \t]*:)/im).filter(block=>/^[ \t]*Вычесть[ \t]*:/i.test(block));
+    if(!blocks.length)return [];
     const pid=String(record.id).replace(/^p/,'');if(!/^[1-9]\d*$/.test(pid))throw Error('Не найден ID сообщения.');
     const post=record.content.closest('.post');
     let uid=post?.getAttribute('data-user-id')||'';
     if(!uid)for(const a of post?.querySelectorAll('.pa-author a[href],.post-author a[href],.pl-profile a[href],.post-links a[href]')||[]){const u=new URL(a.getAttribute('href'),base);if(u.origin===new URL(base).origin&&u.pathname==='/profile.php'&&u.searchParams.get('id')){uid=u.searchParams.get('id');break;}}
     if(!uid)throw Error('Не найден профиль автора p'+pid+'.');
-    const comment=match[3].trim().replace(/\s+p\d+$/i,'');
-    return {pid,userId:playerId(uid),amount,comment,reason:comment+' p'+pid,operationId:'service:550:p'+pid,url:new URL('/viewtopic.php?pid='+pid+'#p'+pid,base).href,record};
+    const seen=new Set();
+    return blocks.map((block,index)=>{
+      const match=/^[ \t]*Вычесть:[ \t]*([\d ]+)\s*\n\s*Поле:[ \t]*([^\n]+)\s*\n\s*Комментарий:[ \t]*([^\n]+)(?:\n\s*LOTTERY-DEBIT:([a-f\d-]{36}))?/i.exec(block);
+      if(!match)throw Error('Неверный формат заявки p'+pid+', запись '+(index+1)+'.');
+      if(!/^кошел[её]к$/i.test(match[2].trim()))throw Error('Поддерживается только поле «Кошелек».');
+      const amount=Number(match[1].replace(/ /g,''));
+      if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Неверная сумма списания.');
+      const comment=match[3].trim().replace(/\s+p\d+$/i,'');
+      const part=match[4]|| (index?String(index+1):'');
+      if(seen.has(part))throw Error('Повторяется идентификатор записи в p'+pid+'.');
+      seen.add(part);
+      const key='p'+pid+(part?':'+part:'');
+      return {pid,userId:playerId(uid),amount,comment,reason:comment+' '+key,operationId:'service:550:'+key,url:new URL('/viewtopic.php?pid='+pid+'#p'+pid,base).href,record};
+    });
   }
+  function serviceRequest(record,base) {return serviceRequests(record,base)[0]||null;}
   async function serviceRegistry(adapter,records) {
     const rows=[];
     for(const record of records){let current={raw:null},state=null;try{if(record.content)state=parse(record.content.textContent);}catch(_){}if(!state){current=await adapter.edit(record.id);state=parse(current.raw);}if(!state)throw Error('Сначала перенесите запись p'+record.id+' в актуальный формат менеджера.');rows.push({id:String(record.id),state,raw:current.raw});}
@@ -904,21 +913,23 @@ function akatsukiNetwork() {
     return data;
   }
   function sameServiceReceipt(receipt,request){if(receipt.pid!==request.pid||receipt.userId!==request.userId||receipt.amount!==request.amount||receipt.reason!==request.reason)throw Error('Заявка p'+request.pid+' изменена после списания. Требуется ручная проверка.');return receipt;}
-  async function serviceReceipt(adapter,request){if(!adapter.serviceGet)return null;const receipt=await adapter.serviceGet('akcmS550p'+request.pid);if(receipt)sameServiceReceipt(receipt,request);return receipt;}
+  const serviceReceiptKey=request=>'akcmS550'+request.operationId.slice('service:550:'.length).replace(':','_');
+  async function serviceReceipt(adapter,request){if(!adapter.serviceGet)return null;const receipt=await adapter.serviceGet(serviceReceiptKey(request));if(receipt)sameServiceReceipt(receipt,request);return receipt;}
   async function serviceDone(adapter,request,target,updateCursor=true){
     if(!adapter.serviceSet)return;
     const receipt={v:1,pid:request.pid,userId:request.userId,amount:request.amount,reason:request.reason,operationId:request.operationId,targetId:String(target.id),name:target.name,completedAt:new Date().toISOString()};
-    await adapter.serviceSet('akcmS550p'+request.pid,receipt);
-    if(updateCursor){const cursor=await serviceCursor(adapter);if(!cursor)return;cursor.pending=cursor.pending.filter(id=>id!==request.pid);if(Number(cursor.scannedThrough)>=Number(request.pid))cursor.lastProcessedPid=String(Math.max(Number(cursor.lastProcessedPid),Number(request.pid)));await adapter.serviceSet(SERVICE_CURSOR_KEY,cursor);}
+    await adapter.serviceSet(serviceReceiptKey(request),receipt);
+    if(updateCursor){const cursor=await serviceCursor(adapter);if(!cursor)return;const complete=(await Promise.all(serviceRequests(request.record).map(item=>serviceReceipt(adapter,item)))).every(Boolean);if(!complete)return;cursor.pending=cursor.pending.filter(id=>id!==request.pid);if(Number(cursor.scannedThrough)>=Number(request.pid))cursor.lastProcessedPid=String(Math.max(Number(cursor.lastProcessedPid),Number(request.pid)));await adapter.serviceSet(SERVICE_CURSOR_KEY,cursor);}
   }
   async function servicePreview(adapter,records,base,full=false) {
     const cursor=await serviceCursor(adapter),posts=new Map(),result=[],pending=new Set(),done=new Set();let registry,registryRequest;
     const recent=cursor&&adapter.postsFrom?await adapter.postsFrom(550,full?'0':cursor.lastProcessedPid):await adapter.posts(550);
     recent.forEach(record=>posts.set(String(record.id),record));
-    if(cursor&&adapter.postById)for(const id of cursor.pending){if(!posts.has(id))try{posts.set(id,await adapter.postById(id));}catch(error){pending.add(id);result.push({pid:id,error:error.message});}}
+    if(cursor&&adapter.postById)for(const id of cursor.pending){if(!posts.has(id))try{posts.set(id,await adapter.postById(id));}catch(error){if(error.status===404||error.status===410){done.add(id);continue;}pending.add(id);result.push({pid:id,error:error.message});}}
     for(const record of [...posts.values()].sort((a,b)=>Number(a.id)-Number(b.id))){
-      let request;
-      try{request=serviceRequest(record,base);if(!request)continue;
+      let requests;
+      try{requests=serviceRequests(record,base);}catch(error){pending.add(String(record.id));result.push({pid:record.id,error:error.message});continue;}
+      for(const request of requests)try{
         const receipt=await serviceReceipt(adapter,request);
         if(receipt){done.add(request.pid);result.push({request,targetId:receipt.targetId,name:receipt.name,repeated:true});continue;}
         if(!registry)registry=await (registryRequest||(registryRequest=serviceRegistry(adapter,records)));
@@ -927,6 +938,7 @@ function akatsukiNetwork() {
         result.push({request,targetId:target.id,name:target.state.name,repeated,resume:!!existing&&!!target.state.pending});
         if(repeated){await serviceDone(adapter,request,{id:target.id,name:target.state.name},false);done.add(request.pid);}else pending.add(request.pid);
       }catch(error){pending.add(String(record.id));result.push({request,pid:record.id,error:error.message});}
+      if(pending.has(String(record.id)))done.delete(String(record.id));
     }
     if(cursor){const latest=await serviceCursor(adapter);latest.pending=[...new Set([...latest.pending,...pending])].filter(id=>!done.has(id));latest.scannedThrough=String(Math.max(Number(latest.scannedThrough),...recent.map(row=>Number(row.id)),0));latest.lastProcessedPid=String(Math.max(Number(latest.lastProcessedPid),...Array.from(done,Number),0));await adapter.serviceSet(SERVICE_CURSOR_KEY,latest);result.cursor=latest.lastProcessedPid;result.pendingCount=latest.pending.length;}
     return result;
@@ -935,8 +947,9 @@ function akatsukiNetwork() {
     // Reread source and persistent history before every write, including retries.
     const source=adapter.postById?await adapter.postById(request.pid,true):(await adapter.posts(550)).find(p=>String(p.id)===request.pid);
     if(!source)throw Error('Исходное сообщение удалено.');
-    const latest=serviceRequest(source,base);
+    const latest=serviceRequests(source,base).find(item=>item.operationId===request.operationId);
     if(!latest||latest.userId!==request.userId||latest.amount!==request.amount||latest.reason!==request.reason)throw Error('Заявка изменилась. Выполните разбор заново.');
+    request=latest;
     const receipt=await serviceReceipt(adapter,request);if(receipt){await serviceDone(adapter,request,{id:receipt.targetId,name:receipt.name});return {repeated:true,name:receipt.name};}
     const freshRecords=adapter.serviceRegistryPosts?await adapter.serviceRegistryPosts():records;
     const registry=await serviceRegistry(adapter,freshRecords),existing=serviceExisting(registry,request);
