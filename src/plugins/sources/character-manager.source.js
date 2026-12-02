@@ -458,7 +458,7 @@ function akatsukiNetwork() {
     s.elements=[...new Set((Array.isArray(s.elements)?s.elements:[]).map(x=>String(x).trim()).filter(Boolean))];if(!Array.isArray(s.specializations))s.specializations=[];s.specializations=s.specializations.map(x=>String(x).trim()).filter(Boolean).slice(0,3);
     if(!Array.isArray(s.specializationTechniques))s.specializationTechniques=s.specializationTechnique?[typeof s.specializationTechnique==='string'?{name:s.specializationTechnique,url:''}:s.specializationTechnique]:[];delete s.specializationTechnique;s.specializationTechniques=s.specializationTechniques.filter(item=>item&&item.name?.trim()).slice(0,Math.max(0,3-s.specializations.length)).map(item=>({name:String(item.name).trim(),url:item.url?cleanUrl(item.url):''}));
     for (const k of ['inventory','property','missions','quests','history']) if (!Array.isArray(s[k])) throw Error('Неверный список: '+k);
-    s.inventory.forEach(i => { normalizeItemLink(i); if (!i.name?.trim()) throw Error('У предмета нет названия.'); num(i.quantity,'количество предмета'); if(i.url)i.url=cleanUrl(i.url); });
+    s.inventory.forEach(i => { normalizeItemLink(i); if (!i.name?.trim()) throw Error('У предмета нет названия.'); i.category=inventoryCategory(i.category,i.name); num(i.quantity,'количество предмета'); if(i.url)i.url=cleanUrl(i.url); });
     totals(s); return s;
   }
   function compactHistoryEntry(entry) {
@@ -472,20 +472,23 @@ function akatsukiNetwork() {
     if(plan.to!==undefined)out.to=num(plan.to,'уровень после',1,20);
     if(plan.age!==undefined&&plan.age!==null)out.age=num(plan.age,'возраст',0,300);
     if(Array.isArray(plan.slots))out.slots=RANKS.map((_,i)=>num(plan.slots[i]||0,'ячейки '+RANKS[i],0,100));
+    for(const key of ['beforeHash','afterHash'])if(/^[a-f0-9]{64}$/.test(plan[key]||''))out[key]=plan[key];
     return out;
   }
-  function compactData(s) {
+  function compactData(s,archive=false) {
     const wire=clone(s);
     delete wire.lastBackup;delete wire._akcmWire;wire.legacy='';
     if(wire.pending?.plans?.length) {
       wire.pending={id:String(wire.pending.id||''),plans:wire.pending.plans.map(compactPlan).filter(plan=>plan.id)};
       if(!wire.pending.plans.length)wire.pending=null;
     } else wire.pending=null;
-    wire.history=(wire.history||[]).map(compactHistoryEntry);
+    wire.history=(wire.history||[]).map(entry=>archive?{...entry,...compactHistoryEntry(entry)}:compactHistoryEntry(entry));
+    if(archive)wire._akcmArchive=1;
     return wire;
   }
-  function parse(raw) {
+  function parse(raw,preserveHistory=false) {
     raw = String(raw || '');
+    if(archivePointer(raw))throw Error('Эта запись хранится в базе. Подключите архив шиноби.');
     let m = raw.match(/AKCM_DATA_V1\s*([\s\S]*?)\s*AKCM_END_V1/);
     if (!m) m = decodeNumericEntities(raw).match(/AKCM_DATA_V1\s*([\s\S]*?)\s*AKCM_END_V1/);
     if (!m) return null;
@@ -493,10 +496,18 @@ function akatsukiNetwork() {
     if(data._akcmWire===1)delete data._akcmWire;
     delete data.lastBackup;data.legacy='';
     if(data.pending?.plans?.length)data.pending={id:String(data.pending.id||''),plans:data.pending.plans.map(compactPlan).filter(plan=>plan.id)};else data.pending=null;
-    data.history=(data.history||[]).map(compactHistoryEntry);
+    const archive=preserveHistory||data._akcmArchive===1;delete data._akcmArchive;
+    data.history=(data.history||[]).map(entry=>archive?{...entry,...compactHistoryEntry(entry)}:compactHistoryEntry(entry));
     return validate(data);
   }
+  function inventoryCategory(category,name){
+    if(category!=='Книги и обучение')return category;
+    const title=plain(name);
+    if(/книг|пособи|учебник|атлас/i.test(title))return 'Книги';
+    return /обучени|трениров|заняти|урок|курс|наставнич/i.test(title)?'Обучение':'Книги';
+  }
   function postLabelFromContent(post) {
+    if(post.archiveSummary?.name)return post.archiveSummary.name;
     const text=decodeNumericEntities(post?.content?.innerText||post?.content?.textContent||'').replace(/\s+/g,' ').trim();
     const bold=text.match(/^\[b\]\s*([^\[]+?)\s*\[\/b\]/i);
     if(bold)return bold[1].trim();
@@ -513,9 +524,9 @@ function akatsukiNetwork() {
     try{const a=parse(expected),b=parse(actual);if(a&&b)return stable(a)===stable(b);if(a&&norm(actual).includes('AKCM_DATA_V1')&&norm(actual).includes('"revision": '+a.revision)&&a.history.at(-1)?.id&&norm(actual).includes(a.history.at(-1).id))return true;}catch(_){}
     return false;
   }
-  function serialize(s) {
+  function serialize(s,archive=false) {
     validate(s);
-    const wire=compactData(s);
+    const wire=compactData(s,archive);
     const json = JSON.stringify(wire).replace(/"(?:\\.|[^"\\])*"/g,token=>token.replace(/[<>&\[\]]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
     const t = totals(s);
     return '[b]'+bb(s.name)+'[/b]\nУровень: '+s.level+' | Опыт: '+fmt(t.xp)+' | Кошелёк: '+fmt(t.money)+' рё\nВерсия: '+s.revision+(s.pending?' — требуется синхронизация':'')+'\n[spoiler="Данные персонажа — редактировать через панель"]\n[code]AKCM_DATA_V1\n'+json+'\nAKCM_END_V1[/code]\n[/spoiler]';
@@ -802,6 +813,158 @@ function akatsukiNetwork() {
     const adapter={edit,write,posts,postById,postsFrom,serviceGet,serviceSet,profile:id=>page('/profile.php?id='+playerId(id))};
     adapter.serviceRegistryPosts=async()=>{const records=await posts(adapter.storageTopicId||492);return records.slice(1);};return adapter;
   }
+  function archivePointer(raw) {
+    const match=String(raw||'').match(/AKCM_DB_V1\s+([a-f0-9]{64})\s+(\d+)\s+([01])\b/);
+    return match ? {version:match[1],topicId:match[2]==='0'?'':match[2],pending:match[3]==='1'} : null;
+  }
+  const ARCHIVE_API='https://akatski-forum-app.vercel.app/api/v1/characters';
+  async function sharedArchiveKey() {
+    if(Number(window.GroupID)!==1)throw Error('Архив доступен администратору форума.');
+    const configured=window.LOTTERY_RESULTS_CONFIG?.adminToken||window.BINGO_BOOK_CONFIG?.adminToken||window.MISSION_BOARD_CONFIG?.adminToken;
+    if(typeof configured==='string'&&configured.trim().length>=32)return configured.trim();
+    if(window.LotteryAdminKeys){
+      const key=await window.LotteryAdminKeys.load();
+      if(typeof key==='string'&&key.trim().length>=32)return key.trim();
+    }
+    const user=Number(window.UserID||window.uid||0);
+    if(user<=1||!window.ForumAPITicket)throw Error('Войдите на форум с правами администратора.');
+    const body=new URLSearchParams({method:'storage.get',user_id:String(user),key:'akatsuki_lottery_admin_key_v1',token:window.ForumAPITicket,format:'json',charset:'utf-8'});
+    const response=await fetch('/api.php',{method:'POST',body,credentials:'same-origin',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error('Не удалось прочитать общий ключ администратора.');
+    const data=await response.json(),key=data.response?.storage?.data?.akatsuki_lottery_admin_key_v1;
+    if(typeof key!=='string'||key.trim().length<32)throw Error('Общий ключ Книги бинго и Доски миссий недоступен для этого профиля.');
+    return key.trim();
+  }
+  function archiveAdapter(adapter,endpoint,token) {
+    const url=new URL(endpoint,location.href), registry=new Map();
+    if(url.protocol!=='https:'&&url.origin!==location.origin)throw Error('Для архива нужен защищённый адрес.');
+    async function request(action,id,body={}) {
+      const key=(await token()).trim();
+      if(!key)throw Error('Введите ключ архива шиноби.');
+      const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({...body,id:String(id),action}),redirect:'error',signal:AbortSignal.timeout(30000)});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(result.error||'Архив недоступен (HTTP '+response.status+').');
+      return result;
+    }
+    async function posts(topic,...options) {
+      const records=await adapter.posts(topic,...options);
+      if(String(topic)!==String(adapter.storageTopicId))return records;
+      const entries=records.slice(1), ids=entries.map(record=>String(record.id)), summaries=new Map();
+      const key=ids.length?await Promise.resolve().then(token).catch(()=>''):'';
+      if(key.trim())for(let start=0;start<ids.length;start+=500){
+        const batch=ids.slice(start,start+500);
+        const result=await request('primary-index',batch[0],{ids:batch});
+        for(const summary of result.records)summaries.set(String(summary.id),summary);
+      }
+      for(const record of entries){
+        record.archiveSummary=summaries.get(String(record.id));
+        registry.set(String(record.id),record);
+      }
+      return records;
+    }
+    function usePrimary(id,result) {
+      const record=registry.get(String(id));
+      if(record)record.archiveSummary={id:String(id),name:result.state.name,topicId:result.state.topicId,pending:!!result.state.pending};
+      return {raw:serialize(result.state,true),primary:result.version};
+    }
+    async function edit(id) {
+      if(registry.has(String(id))){
+        const primary=await request('primary-read',id);
+        if(primary.state)return usePrimary(id,primary);
+      }
+      const post=await adapter.edit(id),pointer=archivePointer(post.raw);
+      if(!pointer)return post;
+      const result=await request('read',id,pointer);
+      if(!result.confirmed)await request('confirm',id,pointer);
+      return {...post,raw:serialize(result.state,true),pointer,forumRaw:post.raw};
+    }
+    async function write(id,before,after,onStep,strict=false) {
+      if(!registry.has(String(id)))return adapter.write(id,before,after,onStep,strict);
+      const actual=await edit(id);
+      if(!equivalentPost(actual.raw,before))throw Error('Запись реестра изменилась. Загрузите персонажа заново.');
+      if(actual.pointer)throw Error('Сначала нажмите «Мигрировать в БД» для этой записи.');
+      if(!actual.primary)return adapter.write(id,before,after,onStep,true);
+      const state=parse(after,true);
+      if(!state)throw Error('Для записи в базу нужна версия персонажа.');
+      return usePrimary(id,await request('primary-write',id,{base:actual.primary,state}));
+    }
+    async function migrateRecord(id) {
+      if(!registry.has(String(id)))throw Error('Запись отсутствует в служебной теме.');
+      const post=await edit(id);
+      if(post.primary)return {...post,migrated:false};
+      const state=parse(post.raw,true);
+      if(!state)throw Error('Сначала перенесите старую запись в структурированный формат Менеджера и сверьте начальные остатки.');
+      if(state.pending)throw Error('Сначала завершите незавершённую операцию.');
+      const sources=[{part:0,id:String(id),raw:post.forumRaw??post.raw}];
+      if(state.topicId){
+        const personal=(await adapter.posts(state.topicId,true)).slice(0,3);
+        if(personal.length!==3||new Set([String(id),...personal.map(record=>String(record.id))]).size!==4)throw Error('Нужны три отдельных поста личного дела.');
+        for(const [index,record] of personal.entries()){
+          const part=index+1,key='post'+part,date=new Date().toISOString();
+          if(state[key]&&String(state[key])!==String(record.id))throw Error('ID поста '+part+' не соответствует связанному личному делу.');
+          state[key]=String(record.id);
+          sources.push({part,id:state[key],raw:(await adapter.edit(record.id)).raw,date});
+        }
+        state.age=readAge(sources[1].raw)??state.age;
+        state.level=readLevel(sources[2].raw);
+      }
+      const verified=await adapter.edit(id);
+      if(sources[0].raw!==verified.raw)throw Error('Исходный пост изменился во время чтения. Повторите миграцию.');
+      const result=await request('primary-migrate',id,{state,sources,fromVersion:post.pointer?.version??null});
+      return {...usePrimary(id,result),migrated:result.migrated};
+    }
+    return {...adapter,posts,edit,write,migrateRecord,archive:request,
+      serviceRegistryPosts:async()=>(await posts(adapter.storageTopicId)).slice(1),
+      archiveCapture:(id,state,postId,raw,source,date)=>request('capture',id,{topicId:state.topicId,postId,raw,source,date}),
+      archiveEnabled:true};
+  }
+  async function archiveCaptureCurrent(adapter,id,state,source='manual') {
+    if(!state.topicId)throw Error('Сначала привяжите личное дело.');
+    const post=(await adapter.posts(state.topicId,true))[1];
+    if(!post||String(post.id)===String(id)||(state.post2&&String(state.post2)!==String(post.id)))throw Error('Второй пост не соответствует личному делу.');
+    const date=new Date().toISOString(), current=await adapter.edit(post.id);
+    return adapter.archiveCapture(id,state,post.id,current.raw,source,date);
+  }
+  async function technicalHash(raw) {
+    const value=new TextEncoder().encode(decodeNumericEntities(raw).replace(/\r\n/g,'\n').trim());
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',value)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  function archiveTimeline(data) {
+    const technical=data.technical.map(entry=>({...entry,kind:'technical'}));
+    const movements=new Map();
+    for(const item of data.inventory){
+      const key=item.date+':'+item.revision;
+      if(!movements.has(key))movements.set(key,{date:item.date,initial:item.initial,kind:'inventory',items:[]});
+      movements.get(key).items.push(item);
+    }
+    const chapters=[...technical,...movements.values()].sort((a,b)=>new Date(b.date)-new Date(a.date));
+    const date=value=>new Intl.DateTimeFormat('ru',{dateStyle:'long',timeStyle:'short'}).format(new Date(value));
+    const titles={manual:'Снимок личного дела',archive:'Запись из архива',daily:'Дозор Game Master',forum:'Обновление личного дела'};
+    const badges={level:'Уровень',skill:'Навык',stat:'Параметр',slot:'Ячейки',free:'Свободные ячейки',technique:'Техника',ability:'Способность',equipment:'Экипировка',other:'Прочее'};
+    const techChange=change=>{
+      const value=change.before===null?'＋ '+change.after:change.after===null?'− '+change.before:change.before+' → '+change.after;
+      const title=change.section==='technique'?(change.before===null?'Освоена техника':change.after===null?'Техника убрана':'Изменена техника'):badges[change.section];
+      return '<li><small>'+esc(title)+'</small><strong>'+esc(change.label)+'</strong><span>'+esc(value)+'</span></li>';
+    };
+    const itemChange=move=>{
+      const item=move.item||move.old_item, delta=Number(move.delta);
+      return '<li><small>'+esc(delta>0?'Получено':delta<0?'Списано':'Изменена запись')+'</small><strong>'+esc(plain(item.name))+'</strong><span>'+esc((delta?(delta>0?'+':'−')+fmt(Math.abs(delta))+' '+(item.unit||'шт.')+' · ':'')+'Остаток '+fmt(Number(move.after)))+'</span></li>';
+    };
+    const balanceLedgers=['money','xp'].map(currency=>{
+      const title=currency==='money'?'История кошелька':'История опыта',unit=currency==='money'?' рё':' опыта';
+      const entries=(data.balances||[]).filter(entry=>entry.currency===currency).reverse();
+      if(!entries.length)return '';
+      return '<details class="akcm-balance-history"><summary>'+title+' · '+entries.length+'</summary><ul>'+entries.map(entry=>{
+        const amount=Number(entry.amount),reason=entry.reason||'Операция';
+        return '<li><small>'+esc((entry.date||'').slice(0,10))+'</small><strong>'+esc(reason)+'</strong><span>'+esc((amount>0?'+':'−')+fmt(Math.abs(amount))+unit+' · Остаток '+fmt(Number(entry.balance)))+'</span></li>';
+      }).join('')+'</ul></details>';
+    }).join('');
+    return (balanceLedgers+chapters.map(entry=>{
+      const heading=entry.kind==='inventory'?(entry.initial?'Начальный инвентарь':'Движение инвентаря'):entry.initial?'Первая запись личного дела':titles[entry.source];
+      const rows=entry.kind==='inventory'?entry.items.map(itemChange):entry.changes.map(techChange);
+      return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+(rows.length?'<ul>'+rows.join('')+'</ul>':'<p>Изменений между записями нет.</p>')+'</article>';
+    }).join(''))||'<p>Хроника пока пуста.</p>';
+  }
   function readElements(raw) {
     const text=decodeNumericEntities(String(raw||''))
       .replace(/\[quote(?:=[^\]]*)?\][\s\S]*?\[\/quote\]/gi,'')
@@ -882,7 +1045,7 @@ function akatsukiNetwork() {
   function serviceRequest(record,base) {return serviceRequests(record,base)[0]||null;}
   async function serviceRegistry(adapter,records) {
     const rows=[];
-    for(const record of records){let current={raw:null},state=null;try{if(record.content)state=parse(record.content.textContent);}catch(_){}if(!state){current=await adapter.edit(record.id);state=parse(current.raw);}if(!state)throw Error('Сначала перенесите запись p'+record.id+' в актуальный формат менеджера.');rows.push({id:String(record.id),state,raw:current.raw});}
+    for(const record of records){let current={raw:null},state=null;try{if(record.content&&!record.archiveSummary)state=parse(record.content.textContent);}catch(_){}if(!state){current=await adapter.edit(record.id);state=parse(current.raw);}if(!state)throw Error('Сначала перенесите запись p'+record.id+' в актуальный формат менеджера.');rows.push({id:String(record.id),state,raw:current.raw});}
     return rows;
   }
   async function serviceCharacter(adapter,request,registry,base='https://akatsukigood.forum.cool') {
@@ -979,6 +1142,7 @@ function akatsukiNetwork() {
     const posts=await adapter.posts(state.topicId,true),third=posts[2];
     if(!third||String(third.id)===String(id)||(state.post3&&String(state.post3)!==String(third.id)))throw Error('Третий пост не соответствует личному делу.');
     const existing=await adapter.edit(third.id);
+    if(current.primary)return adapter.write(third.id,existing.raw,card(parse(current.raw)),onStep,true);
     const actualLevel=await sourceLevel(adapter,state);await adapter.write(third.id,existing.raw,card(actualLevel===null?state:{...state,level:actualLevel}),onStep);
   }
   async function synchronize(adapter,id,raw,state,onStep) {
@@ -988,6 +1152,15 @@ function akatsukiNetwork() {
       if(onStep)onStep('Записываю пост '+plan.id+'…');
       const current=await adapter.edit(plan.id);
       let after=plan.after;
+      const second=plan.kind==='second'||String(plan.id)===String(state.post2);
+      if(second&&plan.beforeHash&&plan.afterHash){
+        const actualHash=await technicalHash(current.raw);
+        if(actualHash===plan.afterHash)after=current.raw;
+        else if(actualHash===plan.beforeHash){
+          after=patchSecond(current.raw,plan.from??state.level,plan.to??state.level,plan.slots||RANKS.map(()=>0));
+          if(await technicalHash(after)!==plan.afterHash)throw Error('План покупки ячеек не совпадает с сохранённой версией.');
+        }else throw Error('Второй пост изменился после подготовки операции. Сверьте ячейки и восстановите исходную или целевую версию перед повтором.');
+      }
       if(after===undefined) {
         if(plan.kind==='third'||String(plan.id)===String(state.post3))after=card(state);
         else if(plan.kind==='second'||String(plan.id)===String(state.post2)){
@@ -997,15 +1170,24 @@ function akatsukiNetwork() {
         else if(plan.kind==='age'||String(plan.id)===String(state.post1))after=patchAge(current.raw,plan.age??state.age);
         else throw Error('Не удалось восстановить компактный план синхронизации для поста '+plan.id+'.');
       }
-      await adapter.write(plan.id,current.raw,after,onStep);
+      if(second&&plan.beforeHash)await adapter.write(plan.id,current.raw,after,onStep,true);
+      else await adapter.write(plan.id,current.raw,after,onStep);
+      if(second&&adapter.archiveCapture){
+        const date=new Date().toISOString(), verified=await adapter.edit(plan.id);
+        if(!equivalentPost(after,verified.raw))throw Error('Форум не подтвердил версию второго поста.');
+        await adapter.archiveCapture(id,state,plan.id,verified.raw,'forum',date);
+      }
     }
     const done=clone(state);done.pending=null;delete done.lastBackup;
-    const after=serialize(done);if(onStep)onStep('Подтверждаю версию в хранилище…');await adapter.write(id,raw,after,onStep);return {raw:after,state:done};
+    const after=serialize(done,/"_akcmArchive"\s*:\s*1/.test(raw));if(onStep)onStep('Подтверждаю версию в хранилище…');
+    const result=await adapter.write(id,raw,after,onStep);
+    return result?.primary?{raw:result.raw,state:parse(result.raw)}:{raw:after,state:done};
   }
   async function commit(adapter,id,raw,old,next,onStep) {
     if(onStep)onStep('Проверяю пост хранилища '+id+'…');
     const current=await adapter.edit(id);
     let storageRaw=current.raw;
+    if(current.primary&&!equivalentPost(raw,storageRaw))throw Error('Запись в базе изменилась. Загрузите персонажа заново.');
     const plans=[];
     if(next.topicId) {
       if(onStep)onStep('Ищу посты темы личного дела '+next.topicId+'…');
@@ -1023,15 +1205,25 @@ function akatsukiNetwork() {
       if(needsSecond) {
         const second=sourceSecond;
         const after=patchSecond(second.raw,actualLevel,actualLevel,slots);
-        if(after!==second.raw)plans.push({id:next.post2,kind:'second',from:actualLevel,to:actualLevel,slots,before:second.raw,after});
+        if(after!==second.raw){
+          const plan={id:next.post2,kind:'second',from:actualLevel,to:actualLevel,slots,before:second.raw,after};
+          if(adapter.archiveCapture){
+            const date=new Date().toISOString();
+            plan.beforeHash=await technicalHash(second.raw);
+            plan.afterHash=await technicalHash(after);
+            await adapter.archiveCapture(id,next,next.post2,second.raw,'forum',date);
+          }
+          plans.push(plan);
+        }
       }
       const third=await adapter.edit(next.post3);
       plans.push({id:next.post3,kind:'third',before:third.raw,after:card(next)});
     }
     delete next.lastBackup;
     next.pending=plans.length?{id:next.history.at(-1)?.id||('resave-'+Date.now()),plans}:null;
-    const after=serialize(next);if(onStep)onStep('Записываю новую версию хранилища: '+fmt(after.length)+' символов…');await adapter.write(id,storageRaw,after,onStep);
-    return synchronize(adapter,id,after,next,onStep);
+    const after=serialize(next,!!current.primary);if(onStep)onStep(current.primary?'Записываю новую версию в базу…':'Записываю новую версию хранилища: '+fmt(after.length)+' символов…');
+    const result=await adapter.write(id,storageRaw,after,onStep);
+    return result?.primary?synchronize(adapter,id,result.raw,parse(result.raw),onStep):synchronize(adapter,id,after,next,onStep);
   }
   function migrate(content,raw) {
     const text=content.innerText||content.textContent,s=fresh(text.split('\n').map(x=>x.trim()).find(Boolean)||'');s.legacy='Старый пост распознан при переносе; полный архив не хранится, чтобы не раздувать хранилище.';
@@ -1109,17 +1301,29 @@ function akatsukiNetwork() {
     const mount=document.querySelector(config.mountSelector||'.post .post-content');if(!mount)return;
     const root=document.createElement('div');root.className='akcm';mount.replaceChildren(root);
     watchTheme(root);
-    panel(root,config);
+    const historyApiUrl=config.historyApiUrl??(location.origin==='https://akatsukigood.forum.cool'&&Number(window.GroupID)===1?ARCHIVE_API:'');
+    panel(root,{...config,historyApiUrl});
   }
   function panel(root,config,providedAdapter) {
     const forumBase=config.baseUrl||'https://akatsukigood.forum.cool';
     const categories=config.inventoryCategories||['Личные вещи','Набор шиноби','Медицинский набор','Косметический набор куноичи','Набор Акацуки','Артефакты','Броня и защита','Оружие','Метательное','Расходники'];
-    const adapter=providedAdapter||forumAdapter();let selected=null,raw='',state=null,busy=false,records=[],draftOp=null,lists={},historyEdits=[],purchase=null,firstAge=null,jobs=[],artifactReads=new Map(),operationQueue=[],serviceRows=[],kits=normalizeKitNames(clone(config.inventoryKits||DEFAULT_KITS)),shopCatalog={items:[],loaded:false,promise:null},specializationCatalog={types:[],allTechniques:[],techniques:[],mastersLoaded:false,loaded:false};
+    const originalAdapter=providedAdapter||forumAdapter();
+    let archiveKey;
+    const trustedArchive=config.historyApiUrl===ARCHIVE_API;
+    const getArchiveKey=async()=>{
+      const manual=q('#akcm-archive-key').value.trim();
+      if(manual||!trustedArchive)return manual;
+      archiveKey??=sharedArchiveKey().catch(error=>{archiveKey=null;throw error;});
+      return archiveKey;
+    };
+    const adapter=config.historyApiUrl?archiveAdapter(originalAdapter,config.historyApiUrl,getArchiveKey):originalAdapter;let selected=null,raw='',state=null,databaseRecord=false,busy=false,records=[],draftOp=null,lists={},historyEdits=[],purchase=null,firstAge=null,jobs=[],artifactReads=new Map(),operationQueue=[],serviceRows=[],kits=normalizeKitNames(clone(config.inventoryKits||DEFAULT_KITS)),shopCatalog={items:[],loaded:false,promise:null},specializationCatalog={types:[],allTechniques:[],techniques:[],mastersLoaded:false,loaded:false};
     adapter.storageTopicId=config.storageTopicId||492;
+    originalAdapter.storageTopicId=adapter.storageTopicId;
     root.innerHTML='<header><small>АДМИНИСТРАТОРСКАЯ · РЕЕСТР ПЕРСОНАЖЕЙ</small><h2>Управление личными делами</h2><p>Все изменения сохраняются по кнопке «Применить».</p></header><div class="akcm-toolbar" role="tablist"><button type="button" role="tab" aria-selected="false" data-action="bulk-tab">Массовые операции</button><button type="button" role="tab" aria-selected="true" data-action="registry-tab">Реестр персонажей</button><button type="button" role="tab" aria-selected="false" data-action="events-tab">Ивенты и внимание</button><button type="button" role="tab" aria-selected="false" data-action="updates-tab">Обновление личных дел</button><button type="button" role="tab" aria-selected="false" data-action="service-tab">Менеджер служебной темы</button><button type="button" role="tab" aria-selected="false" data-action="postcount-tab">Подсчёт постов</button></div><div id="akcm-registry-view"><div class="akcm-registry-controls"><div class="akcm-registry-filters"><label class="akcm-registry-search-label">Поиск персонажа<input type="search" id="akcm-registry-search" placeholder="Введите имя персонажа" autocomplete="off"></label><label class="akcm-registry-active"><input type="checkbox" id="akcm-active-only" checked><span>Только активные</span></label><button class="akcm-registry-refresh" type="button" data-action="list">Обновить список</button></div><div class="akcm-registry-picker"><label>Персонаж<select aria-label="Персонаж" id="akcm-character"><option value="">Выберите персонажа</option></select></label><button class="akcm-primary" type="button" data-action="load">Загрузить данные</button></div></div><p role="status" id="akcm-status">Один персонаж — один пост в теме хранилища.</p><p id="akcm-registry-filter-status" role="status"></p><div id="akcm-editor"></div></div><div id="akcm-bulk-view" hidden><h3>Начислить опыт</h3><p>Одна сумма и один комментарий будут записаны каждому выбранному персонажу.</p><label class="akcm-bulk-search">Поиск персонажа<input id="akcm-bulk-search" type="search" placeholder="Начните вводить имя" autocomplete="off"></label><p id="akcm-bulk-selection" role="status" aria-live="polite"></p><div id="akcm-bulk-characters"></div><p id="akcm-bulk-empty" hidden>Персонажи не найдены.</p><label>Сумма опыта<input id="akcm-bulk-amount" type="number" min="1" step="1"></label><label>Комментарий<textarea id="akcm-bulk-comment"></textarea></label><div class="akcm-toolbar"><button type="button" data-action="bulk-apply">Начислить опыт выбранным</button><button type="button" data-action="bulk-new">Новая массовая операция</button></div><p id="akcm-bulk-status" role="status"></p><div id="akcm-bulk-results"></div></div><div id="akcm-events-view" hidden><div data-ak-events-admin></div></div><div id="akcm-postcount-view" hidden></div>';
     root.insertAdjacentHTML('beforeend','<div id="akcm-service-view" hidden><h3>Менеджер служебной темы №550</h3><p>Разберите сообщения, проверьте персонажей и выберите списания. Уже записанные операции будут пропущены.</p><button type="button" data-action="service-scan">Разобрать новые заявки</button><button type="button" data-action="service-scan-all">Просмотреть всю тему</button><div id="akcm-service-rows"></div><button type="button" data-action="service-apply">Применить выбранные списания</button><p id="akcm-service-status" role="status"></p></div>');
     root.insertAdjacentHTML('beforeend','<div id="akcm-updates-view" hidden><h3>Обновление личных дел</h3><h4>Обновить стихии</h4><p>Стихии читаются из ссылок и заголовков «Техника/Техники Элемента …» второго поста ЛД. Обновляется запись менеджера и блок «Стихии» после специализаций в третьем посте.</p><button type="button" data-action="updates-list">Обновить список</button><button type="button" data-action="updates-all">Выбрать всех доступных</button><div id="akcm-updates-characters"></div><button type="button" data-action="updates-elements">Обновить стихии выбранных персонажей</button><p id="akcm-updates-status" role="status"></p><div id="akcm-updates-results"></div></div>');
     const q=sel=>root.querySelector(sel), val=id=>q('#akcm-'+id)?.value||'', message=(text,error=false)=>{q('#akcm-status').textContent=text;q('#akcm-status').classList.toggle('error',error);const local=q('#akcm-action-status');if(local){local.textContent=text;local.classList.toggle('error',error);}};
+    if(adapter.archiveEnabled)root.querySelector('[role=tablist]').insertAdjacentHTML('beforebegin','<details class="akcm-archive-access"><summary>Доступ к архиву шиноби</summary><label>Ключ архива<input id="akcm-archive-key" type="password" autocomplete="off" spellcheck="false"></label><button type="button" data-action="archive-all">Снять техническую часть по реестру</button> <button type="button" data-action="archive-migrate-all">Мигрировать весь реестр в БД</button><p id="akcm-archive-batch" aria-live="polite"></p></details>');
     let technicalSnapshot=null,firstSnapshot=null,levelLoaded=false,bulkBatch=null,activeTopics=null,activeRequest=null;const bulkCacheKey='akcm-bulk-xp:'+String(window.UserID||'');try{bulkBatch=JSON.parse(localStorage.getItem(bulkCacheKey)||'null');}catch(_){}
     const field=(id,label,value='',type='text')=>'<label>'+esc(label)+'<input id="akcm-'+id+'" type="'+type+'" value="'+esc(value)+'"></label>';
     const area=(id,label,value='')=>'<label>'+esc(label)+'<textarea id="akcm-'+id+'">'+esc(value)+'</textarea></label>';
@@ -1195,9 +1399,12 @@ function akatsukiNetwork() {
       return '<section class="akcm-admin-history"><h3>История изменений</h3><div class="akcm-grid"><div><b>Кошелёк:</b> '+fmt(t.money)+' рё</div><div><b>Опыт:</b> '+fmt(t.xp)+' ед.</div><div><b>Версия:</b> '+fmt(s.revision)+'</div></div><details><summary>История кошелька · '+money.length+' операций</summary><table><thead><tr><th>Дата</th><th>Админ</th><th>Основание</th><th>Сумма</th></tr></thead><tbody>'+rows(money)+'</tbody></table></details><details><summary>История опыта · '+xp.length+' операций</summary><table><thead><tr><th>Дата</th><th>Админ</th><th>Основание</th><th>Опыт</th></tr></thead><tbody>'+rows(xp)+'</tbody></table></details></section>';
     }
     function titleHtml(item) {let text=esc(plain(item.name)),color=String(item.name).match(/\[color=(#[0-9a-f]{3,6}|[a-z]+)\]/i)?.[1];if(color)text='<span style="color:'+esc(color)+'">'+text+'</span>';return item.url?'<a href="'+esc(cleanUrl(item.url))+'" target="_blank" rel="noopener">'+text+'</a>':text;}
-    function inventoryCategories(){return [...new Set([...categories,'Книги и обучение',...kits.map(k=>k.category).filter(Boolean),...(lists.inventory||[]).map(i=>i.category).filter(Boolean)])];}
+    function inventoryCategories(){return [...new Set([...categories,'Книги','Обучение',...kits.map(k=>inventoryCategory(k.category,k.title)),...(lists.inventory||[]).map(i=>i.category)].filter(c=>c&&c!=='Книги и обучение'))];}
     function shopInventoryCategory(section,type,topicId,name){
       const text=plain([section,type,name].join(' ')).toLocaleLowerCase('ru').replace(/ё/g,'е');
+      if(/^книги и обучение$/i.test(section))return inventoryCategory('Книги и обучение',name);
+      if(/^обучение$/i.test(section))return 'Обучение';
+      if(/^книги$/i.test(section))return 'Книги';
       if(topicId===83||/медицин|препарат|лекар|антидот|противояд/.test(text))return 'Медицинский набор';
       if(topicId===81||/кукл|марионет/.test(text))return 'Куклы';
       if(/артефакт|особенн/.test(text))return 'Артефакты';
@@ -1263,10 +1470,10 @@ function akatsukiNetwork() {
     }
     function applyKit(id){
       const kit=kits.find(k=>String(k.id)===String(id));if(!kit)throw Error('Выберите набор.');
-      const category=kit.category||kit.title;
       for(const row of kit.items||[]){
         const item=Array.isArray(row)?{name:row[0],quantity:row[1],unit:row[2]||'шт.'}:row;
         if(!item.name)continue;
+        const category=inventoryCategory(kit.category||kit.title,item.name);
         const unit=item.unit||'шт.',quantity=num(item.quantity||1,'количество предмета');
         const existing=lists.inventory.find(i=>itemKey(i.name)===itemKey(item.name)&&String(i.unit||'шт.')===String(unit));
         if(existing){existing.quantity=num(existing.quantity+quantity,'количество предмета');if(!existing.category)existing.category=category;}
@@ -1298,8 +1505,8 @@ function akatsukiNetwork() {
       const t=totals(state);draftOp=null;operationQueue=[];lists=Object.fromEntries(Object.keys(columns).map(k=>[k,clone(state[k])]));historyEdits=[];purchase=null;jobs=clone(jobsOf(state));
       q('#akcm-editor').innerHTML='<div class="akcm-metrics"><div><small>ОПЫТ</small><strong>'+fmt(t.xp)+'</strong></div><div><small>КОШЕЛЁК · РЁ</small><strong>'+fmt(t.money)+'</strong></div></div>'+(state.pending?'<p class="error">Операция записана. Требуется завершить обновление личного дела.</p><button type="button" data-action="sync">Повторить синхронизацию</button>':'')+
         '<fieldset '+(state.pending?'disabled':'')+'><section><h3>Техническая информация</h3><div class="akcm-grid">'+field('name','Имя',state.name)+field('currentPlayerId','Текущий игрок (ID профиля)',state.currentPlayerId||'','number')+field('topicUrl','Ссылка на тему личного дела (необязательно)',state.topicId?forumBase+'/viewtopic.php?id='+state.topicId:'','url')+'</div><details><summary>ID постов личного дела</summary><div class="akcm-grid">'+field('post2','ID поста 2 (определяется автоматически)',state.post2)+field('post3','ID поста 3 (определяется автоматически)',state.post3)+'</div></details>'+area('details','Публичные сведения',state.details)+specializationEditor()+'<section><h3>Стихии</h3><p>'+esc((state.elements||[]).join(', ')||'Не указаны')+'</p><label><input type="checkbox" id="akcm-refreshElements"> Обновить стихии из второго поста ЛД при применении</label></section>'+area('privateNotes','Заметки только для администрации',state.privateNotes)+'</section>'+adminHistoryView(state)+
-        (!state.revision?'<section><h3>Первоначальный перенос</h3><p>Остатки берутся из загруженной версии 0. Старые награды повторно не начисляются. Поля ниже нужны только для ручной замены исходного остатка.</p><label><input type="checkbox" id="akcm-overrideOpening"> Изменить исходные остатки вручную</label><div class="akcm-grid">'+field('openingMoney','Текущие деньги',state.opening.money,'number')+field('openingXp','Текущий опыт',state.opening.xp,'number')+'</div><label><input type="checkbox" id="akcm-migrated"> Я проверил остатки и перенёс списки из старого поста</label><details><summary>Исходный пост (архив)</summary><pre>'+esc(state.legacy||'Новый персонаж')+'</pre></details></section>':'')+
-        '<section id="akcm-operations"><h3>Операции</h3>'+area('reason','Основание / ссылка на эпизод')+field('operationUrl','Ссылка к операции','','url')+'<div class="akcm-operation-list"><div class="akcm-operation-card">'+field('money','Деньги: + начислить / − списать',0,'number')+'<button type="button" data-confirm-operation="money">Подтвердить операцию с деньгами</button></div><div class="akcm-operation-card">'+field('xp','Опыт: + начислить / − списать',0,'number')+'<button type="button" data-confirm-operation="xp">Подтвердить операцию с опытом</button></div></div><h4>Купить ячейки техник за опыт</h4><div class="akcm-slots">'+RANKS.slice(0,6).map(r=>field('slot'+r,r+' · '+SLOT_PRICES[r]+' опыта',0,'number')).join('')+'</div><p id="akcm-slot-cost">К списанию: 0 опыта</p><button type="button" data-confirm-slots>Подтвердить покупку ячеек</button><div id="akcm-operation-queue"></div></section>'+
+        (!state.revision&&!databaseRecord?'<section><h3>Первоначальный перенос</h3><p>Остатки берутся из загруженной версии 0. Старые награды повторно не начисляются. Поля ниже нужны только для ручной замены исходного остатка.</p><label><input type="checkbox" id="akcm-overrideOpening"> Изменить исходные остатки вручную</label><div class="akcm-grid">'+field('openingMoney','Текущие деньги',state.opening.money,'number')+field('openingXp','Текущий опыт',state.opening.xp,'number')+'</div><label><input type="checkbox" id="akcm-migrated"> Я проверил остатки и перенёс списки из старого поста</label><details><summary>Исходный пост (архив)</summary><pre>'+esc(state.legacy||'Новый персонаж')+'</pre></details></section>':'')+
+        '<section id="akcm-operations"><h3>Операции</h3>'+area('reason','Основание / ссылка на эпизод')+field('operationUrl','Ссылка к операции','','url')+'<div class="akcm-operation-list"><div class="akcm-operation-card">'+field('money','Деньги: + начислить / − списать',0,'number')+'<button type="button" data-confirm-operation="money">Подтвердить операцию с деньгами</button></div><div class="akcm-operation-card">'+field('xp','Опыт: + начислить / − списать',0,'number')+'<button type="button" data-confirm-operation="xp">Подтвердить операцию с опытом</button></div><div class="akcm-operation-card"><div><h4>Повышение уровня за опыт</h4>'+field('levelFrom','С уровня','','number')+field('levelTo','До уровня','','number')+field('levelNote','Дополнительный комментарий (необязательно)')+'<p id="akcm-level-cost" aria-live="polite">Укажите уровни от 1 до 20.</p></div><button type="button" data-confirm-level>Подтвердить списание опыта</button></div></div><h4>Купить ячейки техник за опыт</h4><div class="akcm-slots">'+RANKS.slice(0,6).map(r=>field('slot'+r,r+' · '+SLOT_PRICES[r]+' опыта',0,'number')).join('')+'</div><p id="akcm-slot-cost">К списанию: 0 опыта</p><button type="button" data-confirm-slots>Подтвердить покупку ячеек</button><div id="akcm-operation-queue"></div></section>'+
         '<section><h3>Работа и зарплата</h3><div class="akcm-grid">'+field('job','Должность',state.job.title)+field('salary','Ставка за месяц, рё',state.job.salary,'number')+field('months','Добавить зарплату за месяцев',0,'number')+field('period','Период (например: сюжетные 01–03, 999 год)')+'</div></section>'+
         Object.entries(columns).map(([k,c])=>table(k,{inventory:'Инвентарь',property:'Личное имущество',missions:'Выполненные миссии',quests:'Выполненные квесты'}[k],c)).join('')+
         '<p>Добавление записи о миссии или квесте само по себе не начисляет награду. Внесите награду в поля денег и опыта выше: она попадёт в одну операцию.</p><div class="akcm-toolbar"><button type="button" data-action="preview">Предпросмотр изменений</button><button type="button" data-action="apply" class="akcm-primary">Применить</button><button type="button" data-action="export">Скачать резервную копию</button></div><p role="status" id="akcm-action-status"></p></fieldset><div id="akcm-preview"></div>';
@@ -1308,6 +1515,10 @@ function akatsukiNetwork() {
       technicalSnapshot=null;firstSnapshot=null;
       const editor=q('#akcm-editor'), main=document.createElement('div');main.id='akcm-main-tab';
       while(editor.firstChild)main.appendChild(editor.firstChild);editor.appendChild(main);
+      if(adapter.archiveEnabled){
+        main.insertAdjacentHTML('afterbegin','<section class="akcm-archive"><header><h3>Хроника шиноби</h3></header><div class="akcm-toolbar"><button type="button" data-action="archive-read">Показать хронику</button><button type="button" data-action="archive-current">Снять техническую часть</button><button type="button" data-action="archive-migrate" '+(state.pending?'disabled':'')+'>Мигрировать в БД</button><button type="button" data-action="archive-publish" '+(state.pending||!state.topicId?'disabled':'')+'>Опубликовать третий пост из БД</button></div><details><summary>Добавить прошлую версию</summary>'+field('archive-date','Дата и время старой версии','','datetime-local')+area('archive-raw','BBCode второго поста')+'<button type="button" data-action="archive-import">Добавить в хронику</button></details><p id="akcm-archive-status" aria-live="polite"></p><div id="akcm-archive-timeline" class="akcm-archive-timeline"></div></section>');
+        showArchive().catch(error=>{const status=q('#akcm-archive-status');if(status)status.textContent=error.message;});
+      }
       drawKitDescription();
       loadShopCatalog().catch(()=>{});
 
@@ -1337,6 +1548,14 @@ function akatsukiNetwork() {
     function slotDraft(){const slots=RANKS.map(r=>r==='ANY'?0:num(val('slot'+r)||0,'ячейки '+r,0,100)),cost=RANKS.slice(0,6).reduce((sum,r,i)=>sum+slots[i]*SLOT_PRICES[r],0);return {slots,cost};}
     function fieldError(id,text){const el=q('#akcm-'+id);if(!el)throw Error(text);let note=el.closest('label')?.querySelector('.akcm-field-error');if(!note){note=document.createElement('span');note.className='akcm-field-error';el.closest('label')?.append(note);}note.textContent=text;el.setAttribute('aria-invalid','true');el.focus();throw Error(text);}
     function clearFieldErrors(){root.querySelectorAll('.akcm-field-error').forEach(n=>n.remove());root.querySelectorAll('[aria-invalid]').forEach(n=>n.removeAttribute('aria-invalid'));}
+    function levelExperience() {
+      // Таблица уровней и скиллов, тема 91, пост 426.
+      const costs = [0, 0, 20, 30, 40, 50, 70, 90, 110, 130, 150, 170, 190, 220, 320, 420, 520, 700, 850, 1000, 1150];
+      const from = Number(val('levelFrom')), to = Number(val('levelTo'));
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to <= from || to >= costs.length) return null;
+      return {from,to,cost:costs.slice(from+1,to+1).reduce((total,cost)=>total+cost,0)};
+    }
+
     function operationBase(){const reason=val('reason').trim();if(!reason)fieldError('reason','Укажите основание операции.');return {id:crypto.randomUUID(),actor:currentAdmin(),reason,url:val('operationUrl')};}
     function drawOperationQueue(){const box=q('#akcm-operation-queue');if(!box)return;box.innerHTML='<h4>Подтверждённые операции · '+operationQueue.length+'</h4>'+(operationQueue.map((op,index)=>'<article class="akcm-record"><div><strong>'+esc(op.kind)+'</strong><p>'+esc(op.reason)+'</p><p>'+esc(op.summary)+'</p></div><button type="button" data-remove-operation="'+index+'">×</button></article>').join('')||'<p>Пока нет подтверждённых операций.</p>');}
     async function resolveTopic(){const id=topicIdFromLink(val('topicUrl'),forumBase);if(!id)throw Error('Укажите ссылку на личное дело.');const posts=await adapter.posts(id);if(posts.length<3)throw Error('В теме менее трёх постов.');q('#akcm-topicId').value=id;['post1','post2','post3'].forEach((k,i)=>q('#akcm-'+k).value=posts[i].id);q('#akcm-topic-link').innerHTML=linkHtml(val('topicUrl'),'Личное дело ↗')+' <button type="button" data-action="edit-topic">✎</button>';q('#akcm-topicUrl').parentElement.hidden=true;const second=await adapter.edit(posts[1].id);state.level=readLevel(second.raw);levelLoaded=true;const levelDisplay=q('#akcm-level-display');if(levelDisplay)levelDisplay.textContent=state.level;const first=await adapter.edit(posts[0].id);firstAge=readAge(first.raw);q('#akcm-age').value=firstAge??'';message('Ссылка, ID постов и возраст обновлены в черновике.');}
@@ -1363,14 +1582,14 @@ function akatsukiNetwork() {
       lists.inventory=next;purchase=receipt;drawList('inventory');q('#akcm-purchase-status').textContent='В черновик добавлено '+receipt.items.length+' позиций. Будет списано '+fmt(receipt.amount)+' рё.'+(fallback.length?' Без типа в мастер-посте: '+fallback.join(', ')+' — добавлено в «Набор шиноби».':'');
     }
     async function collect(mode='apply') {
-      if(!state.revision&&!q('#akcm-migrated').checked)throw Error('Подтвердите первоначальный перенос данных.');
+      if(!state.revision&&!databaseRecord&&!q('#akcm-migrated').checked)throw Error('Подтвердите первоначальный перенос данных.');
       const draft=clone(state);
       for(const k of ['name','currentPlayerId','post2','post3','details','privateNotes'])draft[k]=val(k).trim();draft.specializations=Array.from(root.querySelectorAll('.akcm-specialization-check:checked')).map(input=>input.value);draft.specializationTechniques=Array.from(root.querySelectorAll('.akcm-specialization-technique-check:checked')).map(input=>({name:input.dataset.name,url:input.value}));if(draft.specializations.length+draft.specializationTechniques.length>3)throw Error('Можно выбрать не более трёх специализаций всего.');
       draft.topicId=topicIdFromLink(val('topicUrl').trim(),forumBase);
       if(draft.topicId!==val('topicId'))throw Error('Нажмите «Обновить ссылку и ID» перед применением.');
       if(q('#akcm-refreshElements')?.checked)draft.elements=await sourceElements(adapter,draft);
       draft.level=state.level;draft.jobs=clone(jobs);draft.job=clone(jobs.find(j=>j.id===val('salaryJob'))||{title:'',salary:0});
-      if(!state.revision&&q('#akcm-overrideOpening')?.checked)draft.opening={money:num(val('openingMoney'),'начальные деньги'),xp:num(val('openingXp'),'начальный опыт')};
+      if(!state.revision&&!databaseRecord&&q('#akcm-overrideOpening')?.checked)draft.opening={money:num(val('openingMoney'),'начальные деньги'),xp:num(val('openingXp'),'начальный опыт')};
       if(!draft.topicId){draft.post2='';draft.post3='';}
       if(root.querySelector('.akcm-entry'))throw Error('Сохраните или отмените открытую форму записи.');
       for(const key of Object.keys(columns))draft[key]=clone(lists[key]);
@@ -1390,22 +1609,91 @@ function akatsukiNetwork() {
       }
       return transitionBatch(state,draft,operations);
     }
-    function registryTopic(p){try{const data=parse(p.content?.textContent||'');if(data?.topicId)return String(data.topicId);const links=p.content?.querySelectorAll?.('a[href*="viewtopic.php"]')||[];for(const a of links)if(/личное дело|ссылка на лд|^лд$/i.test(a.textContent)){return String(topicIdFromLink(a.getAttribute('href'),forumBase)||'');}}catch(_){}return '';}
+    function registryTopic(p){try{const text=p.content?.textContent||'',data=p.archiveSummary||archivePointer(text)||parse(text);if(p.archiveSummary)return String(data.topicId||'');if(data?.topicId)return String(data.topicId);const links=p.content?.querySelectorAll?.('a[href*="viewtopic.php"]')||[];for(const a of links)if(/личное дело|ссылка на лд|^лд$/i.test(a.textContent)){return String(topicIdFromLink(a.getAttribute('href'),forumBase)||'');}}catch(_){}return '';}
     async function drawRegistry(){const box=q('#akcm-registry-filter-status'),only=q('#akcm-active-only').checked;if(only&&!activeTopics){box.textContent='Читаем раздел активных личных дел…';if(!activeRequest)activeRequest=activePersonalTopics(path=>akatsukiNetwork().document(new URL(path,forumBase).href,true),forumBase).then(value=>activeTopics=value).finally(()=>activeRequest=null);try{await activeRequest;return drawRegistry();}catch(error){q('#akcm-character').innerHTML='<option value="">Не удалось проверить активность</option>';box.textContent=error.message;return;}}const previous=val('character'),term=q('#akcm-registry-search').value.trim().toLocaleLowerCase('ru').replace(/ё/g,'е'),filtered=records.filter(p=>postLabelFromContent(p).toLocaleLowerCase('ru').replace(/ё/g,'е').includes(term)&&(!only||activeTopics.has(registryTopic(p))));q('#akcm-character').innerHTML='<option value="">Выберите персонажа</option>'+filtered.map(p=>'<option value="'+esc(p.id)+'">'+esc(postLabelFromContent(p))+'</option>').join('');if(filtered.some(p=>String(p.id)===previous))q('#akcm-character').value=previous;box.textContent='Найдено: '+filtered.length+' из '+records.length;}
     function drawBulk(){const ids=bulkBatch?.ids||[];q('#akcm-bulk-characters').innerHTML=records.map(p=>'<label data-bulk-name="'+esc(postLabelFromContent(p).toLocaleLowerCase('ru').replace(/ё/g,'е'))+'"><input type="checkbox" data-bulk-character value="'+esc(p.id)+'" '+(ids.includes(String(p.id))?'checked ':'')+(bulkBatch?'disabled':'')+'>'+esc(postLabelFromContent(p))+'</label>').join('')||'<p>В реестре нет персонажей.</p>';q('#akcm-bulk-amount').value=bulkBatch?.amount||'';q('#akcm-bulk-comment').value=bulkBatch?.comment||'';q('#akcm-bulk-amount').disabled=!!bulkBatch;q('#akcm-bulk-comment').disabled=!!bulkBatch;q('[data-action="bulk-apply"]').textContent=bulkBatch?.complete?'Начисление завершено':bulkBatch?'Продолжить начисление':'Начислить опыт выбранным';q('[data-action="bulk-apply"]').disabled=!!bulkBatch?.complete;filterBulk();}
     function filterBulk(){const term=q('#akcm-bulk-search').value.trim().toLocaleLowerCase('ru').replace(/ё/g,'е'),rows=Array.from(root.querySelectorAll('[data-bulk-name]'));let shown=0;rows.forEach(row=>{row.hidden=!row.dataset.bulkName.includes(term);if(!row.hidden)shown++;});const selected=root.querySelectorAll('[data-bulk-character]:checked').length;q('#akcm-bulk-selection').textContent='Выбрано: '+selected+' · Найдено: '+shown+' из '+rows.length;q('#akcm-bulk-empty').hidden=shown>0;}
     function bulkReport(results){q('#akcm-bulk-results').innerHTML=results.map(r=>'<p>'+esc(r.name)+': '+(r.ok?(r.repeated?'уже начислено, повтор пропущен':'начислено'):'ошибка: '+esc(r.error))+'</p>').join('');}
     function drawUpdates(){
       q('#akcm-updates-characters').innerHTML=records.map(record=>{
-        let data;try{data=parse(record.content?.textContent||'');}catch(_){}
-        const available=data?.topicId&&(!data.pending||data.pending.id.startsWith('elements:'));
+        let data;try{const text=record.content?.textContent||'';data=record.archiveSummary||archivePointer(text)||parse(text);}catch(_){}
+        const available=data?.topicId&&(!data.pending||data.pending.id?.startsWith('elements:')||data.version);
         return '<label style="display:block"><input type="checkbox" data-update-character value="'+esc(record.id)+'" '+(available?'':'disabled')+'> '+esc(data?.name||postLabelFromContent(record))+(available?'':' — сохраните ЛД или завершите предыдущую операцию')+'</label>';
       }).join('')||'<p>Сначала загрузите список персонажей.</p>';
     }
     function drawService(){
       q('#akcm-service-rows').innerHTML=serviceRows.map((row,index)=>'<p>'+(row.error?'':row.repeated?'<b>Уже списано</b> ':row.done?'<b>Списано</b> ':'<label><input type="checkbox" data-service-row value="'+index+'" checked> '+(row.resume?'Завершить синхронизацию':'Списать')+'</label> ')+' <a href="'+forumBase+'/viewtopic.php?pid='+esc(row.request?.pid||row.pid)+'#p'+esc(row.request?.pid||row.pid)+'">p'+esc(row.request?.pid||row.pid)+'</a> · '+esc(row.name||'')+(row.request?' · '+fmt(row.request.amount)+' рё · '+esc(row.request.reason):'')+(row.error?' · '+esc(row.error):'')+'</p>').join('')||'<p>Заявок на списание нет.</p>';
     }
+    async function showArchive(){
+      const timeline=q('#akcm-archive-timeline'),id=selected;
+      if(!timeline)return;
+      const result=await adapter.archive('history',id);
+      if(timeline===q('#akcm-archive-timeline')&&id===selected)timeline.innerHTML=archiveTimeline(result);
+    }
+    async function archiveAction(name){
+      if(name==='archive-migrate-all'){
+        const status=q('#akcm-archive-batch');
+        records=(await adapter.posts(config.storageTopicId||492)).slice(1);
+        let migrated=0,existing=0;const errors=[];
+        for(const [index,entry] of records.entries()){
+          status.textContent='Миграция '+(index+1)+' из '+records.length+' · '+postLabelFromContent(entry);
+          try{
+            const result=await adapter.migrateRecord(entry.id);
+            if(result.migrated)migrated++;else existing++;
+            if(String(selected)===String(entry.id)){raw=result.raw;state=parse(raw);databaseRecord=true;levelLoaded=!!state.topicId;render();}
+          }catch(error){errors.push(postLabelFromContent(entry)+' — '+error.message);}
+        }
+        await drawRegistry();drawBulk();
+        status.textContent='Перенесено: '+migrated+' · уже в базе: '+existing+(errors.length?' · '+errors.join(' | '):'');
+        return;
+      }
+      if(name==='archive-all'){
+        const status=q('#akcm-archive-batch');
+        const entries=(await adapter.posts(config.storageTopicId||492)).slice(1);
+        let saved=0,unchanged=0;const errors=[];
+        for(const [index,entry] of entries.entries()){
+          status.textContent='В дозоре · '+(index+1)+' из '+entries.length;
+          try{
+            const current=await adapter.edit(entry.id),record=parse(current.raw)||migrate(entry.content,current.raw);
+            const result=await archiveCaptureCurrent(adapter,entry.id,record);
+            if(result.saved)saved++;else unchanged++;
+          }catch(error){errors.push(postLabelFromContent(entry)+' — '+error.message);}
+        }
+        status.textContent='Снимков: '+saved+' · без изменений: '+unchanged+(errors.length?' · '+errors.join(' | '):'');
+        if(selected)await showArchive();
+        return;
+      }
+      if(!selected||!state)throw Error('Сначала загрузите персонажа.');
+      const status=q('#akcm-archive-status');
+      if(name==='archive-read'){await showArchive();status.textContent='Хроника загружена.';return;}
+      if(name==='archive-migrate'){
+        const result=await adapter.migrateRecord(selected);
+        raw=result.raw;state=parse(raw);databaseRecord=true;levelLoaded=!!state.topicId;render();
+        message(result.migrated?'Персонаж перенесён. Менеджер читает его данные из базы.':'Персонаж уже хранится в базе.');
+        return;
+      }
+      const current=await adapter.edit(selected),record=parse(current.raw)||state;
+      if(name==='archive-publish'){
+        if(!current.primary)throw Error('Сначала мигрируйте персонажа в БД.');
+        await refreshCard(adapter,selected,current.raw,record,message);
+        status.textContent='Третий пост сформирован и опубликован из базы.';
+        return;
+      }
+      let result;
+      if(name==='archive-current')result=await archiveCaptureCurrent(adapter,selected,record);
+      if(name==='archive-import'){
+        if(!record.topicId)throw Error('Сначала привяжите личное дело.');
+        const timestamp=new Date(val('archive-date'));
+        if(!Number.isFinite(timestamp.valueOf()))throw Error('Укажите дату и время старой версии.');
+        const post=(await adapter.posts(record.topicId,true))[1];
+        if(!post||String(post.id)===String(selected)||(record.post2&&String(record.post2)!==String(post.id)))throw Error('Второй пост не соответствует личному делу.');
+        result=await adapter.archiveCapture(selected,record,post.id,val('archive-raw'),'archive',timestamp.toISOString());
+      }
+      await showArchive();
+      status.textContent=result.saved?'Запись добавлена в хронику.':result.stale?'В хронике уже есть более свежий снимок.':'Изменений в технической части нет.';
+    }
     async function action(name) {
+      if(name.startsWith('archive-')&&adapter.archiveEnabled)return archiveAction(name);
       if(name==='updates-list'){records=(await adapter.posts(config.storageTopicId||492)).slice(1);drawUpdates();q('#akcm-updates-status').textContent='Выберите персонажей для обновления стихий.';return;}
       if(name==='updates-all'){root.querySelectorAll('[data-update-character]:not(:disabled)').forEach(input=>input.checked=true);return;}
       if(name==='updates-elements'){
@@ -1471,7 +1759,14 @@ function akatsukiNetwork() {
       if(name==='technical-design'){q('#akcm-technical-code').value=akcmTemplateCode(val('technical-code'));message('Новый шаблон готов к сохранению.');return;}
       if(name==='technical-save'){
         if(!technicalSnapshot)throw Error('Сначала загрузите второй пост.');
-        const text=akcmTemplateCode(val('technical-code'));technicalSnapshot=await akcmSaveTechnical(technicalSnapshot,text);q('#akcm-technical-code').value=text;message('Второй пост обновлён.');return;
+        const text=akcmTemplateCode(val('technical-code'));
+        if(adapter.archiveCapture)await adapter.archiveCapture(selected,state,technicalSnapshot.target.id,technicalSnapshot.raw,'forum',new Date().toISOString());
+        technicalSnapshot=await akcmSaveTechnical(technicalSnapshot,text);q('#akcm-technical-code').value=text;
+        if(adapter.archiveCapture){
+          await adapter.archiveCapture(selected,state,technicalSnapshot.target.id,technicalSnapshot.raw,'forum',new Date().toISOString());
+          await showArchive();
+        }
+        message('Второй пост обновлён.');return;
       }
       if(name==='edit-topic'){q('#akcm-topicUrl').parentElement.hidden=false;q('#akcm-topicUrl').focus();return;}
       if(name==='resolve-topic'||name==='read-age'){await resolveTopic();return;}
@@ -1484,7 +1779,7 @@ function akatsukiNetwork() {
       }
       if(name==='load') {
         const id=val('character');if(!id)throw Error('Выберите персонажа.');
-        const e=await adapter.edit(id),loaded=parse(e.raw)||migrate(records.find(p=>p.id===id).content,e.raw);validate(loaded);selected=id;raw=e.raw;state=loaded;levelLoaded=false;specializationCatalog.techniques=[];specializationCatalog.loaded=false;render();if(state.topicId&&!state.pending)await resolveTopic();message('Данные загружены. Версия '+state.revision);return;
+        const e=await adapter.edit(id),loaded=parse(e.raw)||migrate(records.find(p=>p.id===id).content,e.raw);validate(loaded);selected=id;raw=e.raw;state=loaded;databaseRecord=!!e.primary;levelLoaded=false;specializationCatalog.techniques=[];specializationCatalog.loaded=false;render();if(e.primary)levelLoaded=!!state.topicId;else if(state.topicId&&!state.pending)await resolveTopic();message('Данные загружены'+(e.primary?' из базы':'')+'. Версия '+state.revision);return;
       }
       if(!state)throw Error('Сначала загрузите персонажа.');
       if(name==='refresh-card'){if(q('#akcm-refreshElements')?.checked){const result=await updateElements(adapter,selected,currentAdmin(),message);raw=result.raw;state=result.state;render();message('Стихии и третий пост личного дела обновлены.');}else{await refreshCard(adapter,selected,raw,state,message);message('Оформление третьего поста обновлено. Данные и версия не изменены.');}return;}
@@ -1502,7 +1797,7 @@ function akatsukiNetwork() {
         }
       }
     }
-    root.addEventListener('input',e=>{if(e.target.id==='akcm-registry-search'){drawRegistry();return;}if(e.target.id==='akcm-bulk-search'){filterBulk();return;}draftOp=null;if(e.target.id==='akcm-reason'||e.target.closest('label')?.querySelector('.akcm-field-error'))clearFieldErrors();if(/^akcm-slot(?:E|D|C|B|A|S)$/.test(e.target.id)){try{q('#akcm-slot-cost').textContent='К списанию: '+fmt(slotDraft().cost)+' опыта';}catch(_){q('#akcm-slot-cost').textContent='Проверьте количество ячеек';}}if(['akcm-search','akcm-filter'].includes(e.target.id))drawList('inventory');if(e.target.id==='akcm-shopSearch')renderShopCatalog();if(e.target.id==='akcm-specializationSearch'){const term=plain(e.target.value).toLocaleLowerCase('ru');root.querySelectorAll('[data-specialization-search]').forEach(label=>label.hidden=!label.dataset.specializationSearch.includes(term));}if(e.target.id==='akcm-specializationTechniqueSearch'){const term=plain(e.target.value).toLocaleLowerCase('ru');root.querySelectorAll('[data-technique-search]').forEach(label=>label.hidden=!label.dataset.techniqueSearch.includes(term));}if(e.target.dataset.key==='category'){toggleArtifact(e.target.closest('[data-form]'));toggleCustomCategory(e.target.closest('[data-form]'));}if(e.target.dataset.key==='url'&&e.target.value.trim().startsWith('[url=')){try{const item=artifactLink(e.target.value),box=e.target.closest('[data-form]');box.querySelector('[data-key="name"]').value=item.name;e.target.value=item.url;box.dataset.loadedUrl=item.url;}catch(error){message(error.message,true);}}});
+    root.addEventListener('input',e=>{if(['akcm-levelFrom','akcm-levelTo'].includes(e.target.id)){const levels=levelExperience();q('#akcm-level-cost').textContent=levels?'К списанию: '+fmt(levels.cost)+' опыта':'Укажите целевой уровень выше начального (от 1 до 20).';}if(e.target.id==='akcm-registry-search'){drawRegistry();return;}if(e.target.id==='akcm-bulk-search'){filterBulk();return;}draftOp=null;if(e.target.id==='akcm-reason'||e.target.closest('label')?.querySelector('.akcm-field-error'))clearFieldErrors();if(/^akcm-slot(?:E|D|C|B|A|S)$/.test(e.target.id)){try{q('#akcm-slot-cost').textContent='К списанию: '+fmt(slotDraft().cost)+' опыта';}catch(_){q('#akcm-slot-cost').textContent='Проверьте количество ячеек';}}if(['akcm-search','akcm-filter'].includes(e.target.id))drawList('inventory');if(e.target.id==='akcm-shopSearch')renderShopCatalog();if(e.target.id==='akcm-specializationSearch'){const term=plain(e.target.value).toLocaleLowerCase('ru');root.querySelectorAll('[data-specialization-search]').forEach(label=>label.hidden=!label.dataset.specializationSearch.includes(term));}if(e.target.id==='akcm-specializationTechniqueSearch'){const term=plain(e.target.value).toLocaleLowerCase('ru');root.querySelectorAll('[data-technique-search]').forEach(label=>label.hidden=!label.dataset.techniqueSearch.includes(term));}if(e.target.dataset.key==='category'){toggleArtifact(e.target.closest('[data-form]'));toggleCustomCategory(e.target.closest('[data-form]'));}if(e.target.dataset.key==='url'&&e.target.value.trim().startsWith('[url=')){try{const item=artifactLink(e.target.value),box=e.target.closest('[data-form]');box.querySelector('[data-key="name"]').value=item.name;e.target.value=item.url;box.dataset.loadedUrl=item.url;}catch(error){message(error.message,true);}}});
     root.addEventListener('toggle',e=>{const block=e.target;if(block.id!=='akcm-specialization'||!block.open||specializationCatalog.loaded||block.dataset.loading)return;block.dataset.loading='true';q('#akcm-specializationStatus').textContent='Загрузка типов и техник…';loadSpecializationCatalog().catch(error=>{if(q('#akcm-specialization')===block)q('#akcm-specializationStatus').textContent='Не удалось загрузить каталог: '+error.message;}).finally(()=>{delete block.dataset.loading;});},true);
     root.addEventListener('change',async e=>{if(e.target.id==='akcm-active-only'){await drawRegistry();return;}if(e.target.hasAttribute('data-bulk-character'))filterBulk();if(e.target.id==='akcm-kit')drawKitDescription();if(e.target.id==='akcm-shopCategory')renderShopCatalog();if(e.target.classList.contains('akcm-specialization-check')||e.target.classList.contains('akcm-specialization-technique-check'))updateSpecializationChecks();if(e.target.dataset.key==='url'&&e.target.closest('[data-form]')&&e.target.closest('[data-form]').dataset.loadedUrl!==e.target.value){try{await loadArtifact(e.target.closest('[data-form]'));}catch(error){message(error.message,true);}}});
     root.addEventListener('click',async e=>{
@@ -1513,6 +1808,19 @@ function akatsukiNetwork() {
         if(button.dataset.confirmOperation){const key=button.dataset.confirmOperation,value=num(val(key),key,-Number.MAX_SAFE_INTEGER);if(!value)throw Error('Укажите ненулевое изменение.');const base=operationBase(),op={...base,money:key==='money'?value:0,xp:key==='xp'?value:0,slots:RANKS.map(()=>0),levelSlots:false};operationQueue.push({kind:key==='money'?'Деньги':'Опыт',summary:(value>0?'+':'')+fmt(value)+(key==='money'?' рё':' опыта'),op});q('#akcm-'+key).value=0;drawOperationQueue();message('Операция подтверждена и добавлена в очередь.');return;}
         if(button.hasAttribute('data-add-kit')){applyKit(val('kit'));return;}
         if(button.hasAttribute('data-save-kits')){try{kits=JSON.parse(val('kitsJson'));if(!Array.isArray(kits))throw Error('Нужен массив наборов.');render();message('Наборы обновлены в панели.');}catch(error){fieldError('kitsJson','JSON наборов не читается: '+error.message);}return;}
+        if(button.hasAttribute('data-confirm-level')){
+          const levels=levelExperience();
+          if(!levels)throw Error('Укажите целевой уровень выше начального (от 1 до 20).');
+          const note=val('levelNote').trim();
+          const reason='Повышение с уровня '+levels.from+' до '+levels.to+(note?' — '+note:'');
+          const op={id:crypto.randomUUID(),actor:currentAdmin(),reason,url:val('operationUrl'),money:0,xp:-levels.cost,slots:RANKS.map(()=>0),levelSlots:false};
+          operationQueue.push({kind:'Повышение уровня',summary:'−'+fmt(levels.cost)+' опыта',op});
+          ['levelFrom','levelTo','levelNote'].forEach(key=>q('#akcm-'+key).value='');
+          q('#akcm-level-cost').textContent='Укажите уровни от 1 до 20.';
+          drawOperationQueue();
+          message('Списание опыта добавлено в очередь.');
+          return;
+        }
         if(button.hasAttribute('data-confirm-slots')){const draft=slotDraft();if(!draft.slots.some(Boolean))throw Error('Укажите количество покупаемых ячеек.');const base=operationBase(),op={...base,money:0,xp:-draft.cost,slots:draft.slots,levelSlots:false};operationQueue.push({kind:'Покупка ячеек',summary:draft.slots.map((n,i)=>n?RANKS[i]+' × '+n:'').filter(Boolean).join(', ')+'; −'+fmt(draft.cost)+' опыта',op});RANKS.slice(0,6).forEach(r=>q('#akcm-slot'+r).value=0);q('#akcm-slot-cost').textContent='К списанию: 0 опыта';drawOperationQueue();message('Покупка ячеек подтверждена и добавлена в очередь.');return;}
         if(button.dataset.removeOperation!==undefined){operationQueue.splice(Number(button.dataset.removeOperation),1);drawOperationQueue();message('Операция удалена из очереди.');return;}
         if(button.hasAttribute('data-new-job')){editJob();return;}
@@ -1538,6 +1846,7 @@ function akatsukiNetwork() {
     action('list').catch(error=>message(error.message,true));
   }
   const CSS=`
+  .akcm .akcm-archive-access,.akcm .akcm-archive{border:1px solid var(--line);border-radius:14px;padding:clamp(12px,3vw,24px);background:var(--panel);margin:14px 0}.akcm .akcm-archive-timeline{margin:12px 0 0;border-inline-start:2px solid var(--accent);padding-inline-start:clamp(10px,3vw,24px)}.akcm .akcm-archive-timeline article{border-bottom:1px solid var(--line);padding:14px 0}.akcm .akcm-archive-timeline h4{margin:0;color:var(--ink)}.akcm .akcm-archive-timeline time{color:var(--muted);font-size:.84em}.akcm .akcm-archive-timeline ul{margin:10px 0 0;padding:0;display:grid;gap:4px}.akcm .akcm-archive-timeline li{list-style:none;display:grid;grid-template-columns:minmax(7em,1fr) minmax(0,2fr) minmax(0,2fr);gap:6px 14px;border-radius:6px;background:var(--soft);padding:6px 10px;overflow-wrap:anywhere}.akcm .akcm-archive-timeline small{color:var(--accent)}@media(max-width:600px){.akcm .akcm-archive-timeline li{grid-template-columns:minmax(0,1fr)}}
   .akcm.akcm .akcm-registry-controls{display:grid!important;gap:16px;width:100%!important;min-width:0;margin:22px 0 10px;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-sizing:border-box}.akcm.akcm .akcm-registry-filters{display:grid!important;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:14px;min-width:0}.akcm.akcm .akcm-registry-picker{display:grid!important;grid-template-columns:minmax(0,1fr) 190px;align-items:end;gap:14px;min-width:0}.akcm.akcm .akcm-registry-controls label{display:block!important;float:none!important;margin:0!important;width:auto!important;min-width:0!important;font-size:13px;line-height:1.4;text-transform:none!important;letter-spacing:normal!important}.akcm.akcm .akcm-registry-controls input[type=search],.akcm.akcm .akcm-registry-controls select{box-sizing:border-box!important;display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;height:44px!important;padding:9px 12px!important;margin:6px 0 0!important;font:14px/1.4 var(--akcm-font-body,Arial,sans-serif)!important;text-transform:none!important;letter-spacing:normal!important;border:1px solid var(--line)!important;box-shadow:none!important;border-radius:7px!important}.akcm.akcm #akcm-character option{font:14px var(--akcm-font-body,Arial,sans-serif)!important;text-transform:none!important;letter-spacing:normal!important}.akcm.akcm .akcm-registry-controls .akcm-registry-active{display:flex!important;align-items:center;gap:8px;height:44px;white-space:nowrap}.akcm.akcm .akcm-registry-active input{flex:none;width:17px!important;height:17px!important;margin:0!important}.akcm.akcm .akcm-registry-controls button{box-sizing:border-box;min-height:44px;margin:0!important;padding:10px 16px!important;float:none!important;white-space:normal!important;font-size:13px!important;line-height:1.4!important;text-transform:none!important;letter-spacing:normal!important}.akcm.akcm #akcm-registry-filter-status{font-size:12px;color:var(--muted);margin:6px 0 14px}.akcm.akcm #akcm-status{font-size:13px;margin:8px 0}@media(max-width:700px){.akcm.akcm .akcm-registry-controls{padding:12px;gap:12px}.akcm.akcm .akcm-registry-filters{grid-template-columns:minmax(0,1fr) auto}.akcm.akcm .akcm-registry-search-label{grid-column:1/-1}.akcm.akcm .akcm-registry-picker{grid-template-columns:minmax(0,1fr)}.akcm.akcm .akcm-registry-picker button{width:100%!important}}
 
   .akcm #akcm-bulk-characters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:6px 10px;max-height:300px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-bottom:16px;align-content:start}.akcm #akcm-bulk-characters label{display:flex!important;align-items:center;gap:8px;padding:7px 9px;margin:0!important;min-height:36px;font-size:13px;line-height:1.35;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}.akcm #akcm-bulk-characters label:hover{background:var(--soft)}.akcm #akcm-bulk-characters label:has(input:checked){background:var(--soft);color:var(--accent)}.akcm #akcm-bulk-characters input{flex:none;margin:0!important}.akcm #akcm-bulk-characters label[hidden],.akcm #akcm-bulk-empty[hidden]{display:none!important}.akcm .akcm-bulk-search{max-width:460px}.akcm #akcm-bulk-selection{font-size:12px;color:var(--muted)}
@@ -1600,7 +1909,7 @@ function akatsukiNetwork() {
   .akcm-card.akcm-card.akcm-card .akcm-specialization-items a{color:var(--accent)!important}
   :where(.custom_tag_shopcard,.shopcard,.shop-card) :is(.quote-box,.spoiler-box)>:first-child{font-family:var(--font-g,"Nunito Sans",Arial,sans-serif)!important;font-style:normal!important;font-weight:600!important;letter-spacing:normal!important;text-transform:none!important}
 `;
-  return {serviceCursor,serviceReceipt,readElements,sourceElements,updateElements,playerId,serviceRequest,serviceRegistry,serviceCharacter,serviceExisting,servicePreview,serviceDebit,RANKS,SLOT_PRICES,topicIdFromLink,fresh,totals,validate,parse,serialize,transition,transitionBatch,patchSecond,readAge,patchAge,firstPostDesign,artifactTitle,livingRate,purchaseReceipt,artifactLink,normalizeItemLink,card,forumAdapter,readLevel,activePersonalTopics,sourceLevel,bulkExperience,commit,refreshCard,synchronize,migrate,boot,panel,CSS};
+  return {archiveAdapter,serviceCursor,serviceReceipt,readElements,sourceElements,updateElements,playerId,serviceRequest,serviceRegistry,serviceCharacter,serviceExisting,servicePreview,serviceDebit,RANKS,SLOT_PRICES,topicIdFromLink,fresh,totals,validate,parse,serialize,transition,transitionBatch,patchSecond,readAge,patchAge,firstPostDesign,artifactTitle,livingRate,purchaseReceipt,artifactLink,normalizeItemLink,card,forumAdapter,readLevel,activePersonalTopics,sourceLevel,bulkExperience,commit,refreshCard,synchronize,migrate,boot,panel,CSS};
 });
 
 

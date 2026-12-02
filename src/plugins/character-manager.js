@@ -1,4 +1,4 @@
-// character-manager ver 96
+// character-manager ver 97
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -476,17 +476,18 @@ function akatsukiNetwork() {
     for(const key of ['beforeHash','afterHash'])if(/^[a-f0-9]{64}$/.test(plan[key]||''))out[key]=plan[key];
     return out;
   }
-  function compactData(s) {
+  function compactData(s,archive=false) {
     const wire=clone(s);
     delete wire.lastBackup;delete wire._akcmWire;wire.legacy='';
     if(wire.pending?.plans?.length) {
       wire.pending={id:String(wire.pending.id||''),plans:wire.pending.plans.map(compactPlan).filter(plan=>plan.id)};
       if(!wire.pending.plans.length)wire.pending=null;
     } else wire.pending=null;
-    wire.history=(wire.history||[]).map(compactHistoryEntry);
+    wire.history=(wire.history||[]).map(entry=>archive?{...entry,...compactHistoryEntry(entry)}:compactHistoryEntry(entry));
+    if(archive)wire._akcmArchive=1;
     return wire;
   }
-  function parse(raw) {
+  function parse(raw,preserveHistory=false) {
     raw = String(raw || '');
     if(archivePointer(raw))throw Error('\u042d\u0442\u0430 \u0437\u0430\u043f\u0438\u0441\u044c \u0445\u0440\u0430\u043d\u0438\u0442\u0441\u044f \u0432 \u0431\u0430\u0437\u0435. \u041f\u043e\u0434\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0430\u0440\u0445\u0438\u0432 \u0448\u0438\u043d\u043e\u0431\u0438.');
     let m = raw.match(/AKCM_DATA_V1\s*([\s\S]*?)\s*AKCM_END_V1/);
@@ -496,7 +497,8 @@ function akatsukiNetwork() {
     if(data._akcmWire===1)delete data._akcmWire;
     delete data.lastBackup;data.legacy='';
     if(data.pending?.plans?.length)data.pending={id:String(data.pending.id||''),plans:data.pending.plans.map(compactPlan).filter(plan=>plan.id)};else data.pending=null;
-    data.history=(data.history||[]).map(compactHistoryEntry);
+    const archive=preserveHistory||data._akcmArchive===1;delete data._akcmArchive;
+    data.history=(data.history||[]).map(entry=>archive?{...entry,...compactHistoryEntry(entry)}:compactHistoryEntry(entry));
     return validate(data);
   }
   function inventoryCategory(category,name){
@@ -506,6 +508,7 @@ function akatsukiNetwork() {
     return /\u043e\u0431\u0443\u0447\u0435\u043d\u0438|\u0442\u0440\u0435\u043d\u0438\u0440\u043e\u0432|\u0437\u0430\u043d\u044f\u0442\u0438|\u0443\u0440\u043e\u043a|\u043a\u0443\u0440\u0441|\u043d\u0430\u0441\u0442\u0430\u0432\u043d\u0438\u0447/i.test(title)?'\u041e\u0431\u0443\u0447\u0435\u043d\u0438\u0435':'\u041a\u043d\u0438\u0433\u0438';
   }
   function postLabelFromContent(post) {
+    if(post.archiveSummary?.name)return post.archiveSummary.name;
     const text=decodeNumericEntities(post?.content?.innerText||post?.content?.textContent||'').replace(/\s+/g,' ').trim();
     const bold=text.match(/^\[b\]\s*([^\[]+?)\s*\[\/b\]/i);
     if(bold)return bold[1].trim();
@@ -522,9 +525,9 @@ function akatsukiNetwork() {
     try{const a=parse(expected),b=parse(actual);if(a&&b)return stable(a)===stable(b);if(a&&norm(actual).includes('AKCM_DATA_V1')&&norm(actual).includes('"revision": '+a.revision)&&a.history.at(-1)?.id&&norm(actual).includes(a.history.at(-1).id))return true;}catch(_){}
     return false;
   }
-  function serialize(s) {
+  function serialize(s,archive=false) {
     validate(s);
-    const wire=compactData(s);
+    const wire=compactData(s,archive);
     const json = JSON.stringify(wire).replace(/"(?:\\.|[^"\\])*"/g,token=>token.replace(/[<>&\[\]]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
     const t = totals(s);
     return '[b]'+bb(s.name)+'[/b]\n\u0423\u0440\u043e\u0432\u0435\u043d\u044c: '+s.level+' | \u041e\u043f\u044b\u0442: '+fmt(t.xp)+' | \u041a\u043e\u0448\u0435\u043b\u0451\u043a: '+fmt(t.money)+' \u0440\u0451\n\u0412\u0435\u0440\u0441\u0438\u044f: '+s.revision+(s.pending?' \u2014 \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0441\u0438\u043d\u0445\u0440\u043e\u043d\u0438\u0437\u0430\u0446\u0438\u044f':'')+'\n[spoiler="\u0414\u0430\u043d\u043d\u044b\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430 \u2014 \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0447\u0435\u0440\u0435\u0437 \u043f\u0430\u043d\u0435\u043b\u044c"]\n[code]AKCM_DATA_V1\n'+json+'\nAKCM_END_V1[/code]\n[/spoiler]';
@@ -815,39 +818,105 @@ function akatsukiNetwork() {
     const match=String(raw||'').match(/AKCM_DB_V1\s+([a-f0-9]{64})\s+(\d+)\s+([01])\b/);
     return match ? {version:match[1],topicId:match[2]==='0'?'':match[2],pending:match[3]==='1'} : null;
   }
+  const ARCHIVE_API='https://akatski-forum-app.vercel.app/api/v1/characters';
+  async function sharedArchiveKey() {
+    if(Number(window.GroupID)!==1)throw Error('\u0410\u0440\u0445\u0438\u0432 \u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0443 \u0444\u043e\u0440\u0443\u043c\u0430.');
+    const configured=window.LOTTERY_RESULTS_CONFIG?.adminToken||window.BINGO_BOOK_CONFIG?.adminToken||window.MISSION_BOARD_CONFIG?.adminToken;
+    if(typeof configured==='string'&&configured.trim().length>=32)return configured.trim();
+    if(window.LotteryAdminKeys){
+      const key=await window.LotteryAdminKeys.load();
+      if(typeof key==='string'&&key.trim().length>=32)return key.trim();
+    }
+    const user=Number(window.UserID||window.uid||0);
+    if(user<=1||!window.ForumAPITicket)throw Error('\u0412\u043e\u0439\u0434\u0438\u0442\u0435 \u043d\u0430 \u0444\u043e\u0440\u0443\u043c \u0441 \u043f\u0440\u0430\u0432\u0430\u043c\u0438 \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430.');
+    const body=new URLSearchParams({method:'storage.get',user_id:String(user),key:'akatsuki_lottery_admin_key_v1',token:window.ForumAPITicket,format:'json',charset:'utf-8'});
+    const response=await fetch('/api.php',{method:'POST',body,credentials:'same-origin',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u043e\u0431\u0449\u0438\u0439 \u043a\u043b\u044e\u0447 \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430.');
+    const data=await response.json(),key=data.response?.storage?.data?.akatsuki_lottery_admin_key_v1;
+    if(typeof key!=='string'||key.trim().length<32)throw Error('\u041e\u0431\u0449\u0438\u0439 \u043a\u043b\u044e\u0447 \u041a\u043d\u0438\u0433\u0438 \u0431\u0438\u043d\u0433\u043e \u0438 \u0414\u043e\u0441\u043a\u0438 \u043c\u0438\u0441\u0441\u0438\u0439 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d \u0434\u043b\u044f \u044d\u0442\u043e\u0433\u043e \u043f\u0440\u043e\u0444\u0438\u043b\u044f.');
+    return key.trim();
+  }
   function archiveAdapter(adapter,endpoint,token) {
-    const url=new URL(endpoint,location.href);
+    const url=new URL(endpoint,location.href), registry=new Map();
     if(url.protocol!=='https:'&&url.origin!==location.origin)throw Error('\u0414\u043b\u044f \u0430\u0440\u0445\u0438\u0432\u0430 \u043d\u0443\u0436\u0435\u043d \u0437\u0430\u0449\u0438\u0449\u0451\u043d\u043d\u044b\u0439 \u0430\u0434\u0440\u0435\u0441.');
     async function request(action,id,body={}) {
-      const key=token().trim();
+      const key=(await token()).trim();
       if(!key)throw Error('\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043a\u043b\u044e\u0447 \u0430\u0440\u0445\u0438\u0432\u0430 \u0448\u0438\u043d\u043e\u0431\u0438.');
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({...body,id:String(id),action}),redirect:'error',signal:AbortSignal.timeout(30000)});
-      const result=await response.json();
-      if(!response.ok)throw Error(result.error||'\u0410\u0440\u0445\u0438\u0432 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d.');
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(result.error||'\u0410\u0440\u0445\u0438\u0432 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d (HTTP '+response.status+').');
       return result;
     }
+    async function posts(topic,...options) {
+      const records=await adapter.posts(topic,...options);
+      if(String(topic)!==String(adapter.storageTopicId))return records;
+      const entries=records.slice(1), ids=entries.map(record=>String(record.id)), summaries=new Map();
+      const key=ids.length?await Promise.resolve().then(token).catch(()=>''):'';
+      if(key.trim())for(let start=0;start<ids.length;start+=500){
+        const batch=ids.slice(start,start+500);
+        const result=await request('primary-index',batch[0],{ids:batch});
+        for(const summary of result.records)summaries.set(String(summary.id),summary);
+      }
+      for(const record of entries){
+        record.archiveSummary=summaries.get(String(record.id));
+        registry.set(String(record.id),record);
+      }
+      return records;
+    }
+    function usePrimary(id,result) {
+      const record=registry.get(String(id));
+      if(record)record.archiveSummary={id:String(id),name:result.state.name,topicId:result.state.topicId,pending:!!result.state.pending};
+      return {raw:serialize(result.state,true),primary:result.version};
+    }
     async function edit(id) {
-      const post=await adapter.edit(id), pointer=archivePointer(post.raw);
+      if(registry.has(String(id))){
+        const primary=await request('primary-read',id);
+        if(primary.state)return usePrimary(id,primary);
+      }
+      const post=await adapter.edit(id),pointer=archivePointer(post.raw);
       if(!pointer)return post;
       const result=await request('read',id,pointer);
       if(!result.confirmed)await request('confirm',id,pointer);
-      return {...post,raw:serialize(result.state),pointer,forumRaw:post.raw};
+      return {...post,raw:serialize(result.state,true),pointer,forumRaw:post.raw};
     }
-    async function write(id,before,after,onStep,strict=true) {
-      const next=parse(after);
-      if(!next)return adapter.write(id,before,after,onStep,strict);
+    async function write(id,before,after,onStep,strict=false) {
+      if(!registry.has(String(id)))return adapter.write(id,before,after,onStep,strict);
       const actual=await edit(id);
-      if(!equivalentPost(actual.raw,before))throw Error('\u041f\u043e\u0441\u0442 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0430 \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u0441\u044f. \u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430 \u0437\u0430\u043d\u043e\u0432\u043e.');
-      const base=actual.pointer?.version||null;
-      const {version}=await request('prepare',id,{base,legacy:base?null:parse(actual.raw),state:next});
-      const totalsNow=totals(next);
-      const summary='[b]'+bb(next.name)+'[/b]\n\u0423\u0440\u043e\u0432\u0435\u043d\u044c: '+next.level+' | \u041e\u043f\u044b\u0442: '+fmt(totalsNow.xp)+' | \u041a\u043e\u0448\u0435\u043b\u0451\u043a: '+fmt(totalsNow.money)+' \u0440\u0451\n\u0412\u0435\u0440\u0441\u0438\u044f: '+next.revision+(next.pending?' \u2014 \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0441\u0438\u043d\u0445\u0440\u043e\u043d\u0438\u0437\u0430\u0446\u0438\u044f':'');
-      const compact=summary+'\n[code]AKCM_DB_V1 '+version+' '+(next.topicId||'0')+' '+Number(!!next.pending)+'[/code]';
-      const result=await adapter.write(id,actual.forumRaw??actual.raw,compact,onStep,true);
-      await request('confirm',id,{version});
-      return result;
+      if(!equivalentPost(actual.raw,before))throw Error('\u0417\u0430\u043f\u0438\u0441\u044c \u0440\u0435\u0435\u0441\u0442\u0440\u0430 \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u0430\u0441\u044c. \u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430 \u0437\u0430\u043d\u043e\u0432\u043e.');
+      if(actual.pointer)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 \u00ab\u041c\u0438\u0433\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0411\u0414\u00bb \u0434\u043b\u044f \u044d\u0442\u043e\u0439 \u0437\u0430\u043f\u0438\u0441\u0438.');
+      if(!actual.primary)return adapter.write(id,before,after,onStep,true);
+      const state=parse(after,true);
+      if(!state)throw Error('\u0414\u043b\u044f \u0437\u0430\u043f\u0438\u0441\u0438 \u0432 \u0431\u0430\u0437\u0443 \u043d\u0443\u0436\u043d\u0430 \u0432\u0435\u0440\u0441\u0438\u044f \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430.');
+      return usePrimary(id,await request('primary-write',id,{base:actual.primary,state}));
     }
-    return {...adapter,edit,write,archive:request,archiveCapture:(id,state,postId,raw,source,date)=>request('capture',id,{topicId:state.topicId,postId,raw,source,date}),
+    async function migrateRecord(id) {
+      if(!registry.has(String(id)))throw Error('\u0417\u0430\u043f\u0438\u0441\u044c \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0432 \u0441\u043b\u0443\u0436\u0435\u0431\u043d\u043e\u0439 \u0442\u0435\u043c\u0435.');
+      const post=await edit(id);
+      if(post.primary)return {...post,migrated:false};
+      const state=parse(post.raw,true);
+      if(!state)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043f\u0435\u0440\u0435\u043d\u0435\u0441\u0438\u0442\u0435 \u0441\u0442\u0430\u0440\u0443\u044e \u0437\u0430\u043f\u0438\u0441\u044c \u0432 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u044b\u0439 \u0444\u043e\u0440\u043c\u0430\u0442 \u041c\u0435\u043d\u0435\u0434\u0436\u0435\u0440\u0430 \u0438 \u0441\u0432\u0435\u0440\u044c\u0442\u0435 \u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0435 \u043e\u0441\u0442\u0430\u0442\u043a\u0438.');
+      if(state.pending)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u0435 \u043d\u0435\u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d\u043d\u0443\u044e \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u044e.');
+      const sources=[{part:0,id:String(id),raw:post.forumRaw??post.raw}];
+      if(state.topicId){
+        const personal=(await adapter.posts(state.topicId,true)).slice(0,3);
+        if(personal.length!==3||new Set([String(id),...personal.map(record=>String(record.id))]).size!==4)throw Error('\u041d\u0443\u0436\u043d\u044b \u0442\u0440\u0438 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0445 \u043f\u043e\u0441\u0442\u0430 \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430.');
+        for(const [index,record] of personal.entries()){
+          const part=index+1,key='post'+part,date=new Date().toISOString();
+          if(state[key]&&String(state[key])!==String(record.id))throw Error('ID \u043f\u043e\u0441\u0442\u0430 '+part+' \u043d\u0435 \u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0441\u0432\u044f\u0437\u0430\u043d\u043d\u043e\u043c\u0443 \u043b\u0438\u0447\u043d\u043e\u043c\u0443 \u0434\u0435\u043b\u0443.');
+          state[key]=String(record.id);
+          sources.push({part,id:state[key],raw:(await adapter.edit(record.id)).raw,date});
+        }
+        state.age=readAge(sources[1].raw)??state.age;
+        state.level=readLevel(sources[2].raw);
+      }
+      const verified=await adapter.edit(id);
+      if(sources[0].raw!==verified.raw)throw Error('\u0418\u0441\u0445\u043e\u0434\u043d\u044b\u0439 \u043f\u043e\u0441\u0442 \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u0441\u044f \u0432\u043e \u0432\u0440\u0435\u043c\u044f \u0447\u0442\u0435\u043d\u0438\u044f. \u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u043c\u0438\u0433\u0440\u0430\u0446\u0438\u044e.');
+      const result=await request('primary-migrate',id,{state,sources,fromVersion:post.pointer?.version??null});
+      return {...usePrimary(id,result),migrated:result.migrated};
+    }
+    return {...adapter,posts,edit,write,migrateRecord,archive:request,
+      serviceRegistryPosts:async()=>(await posts(adapter.storageTopicId)).slice(1),
+      archiveCapture:(id,state,postId,raw,source,date)=>request('capture',id,{topicId:state.topicId,postId,raw,source,date}),
       archiveEnabled:true};
   }
   async function archiveCaptureCurrent(adapter,id,state,source='manual') {
@@ -882,11 +951,20 @@ function akatsukiNetwork() {
       const item=move.item||move.old_item, delta=Number(move.delta);
       return '<li><small>'+esc(delta>0?'\u041f\u043e\u043b\u0443\u0447\u0435\u043d\u043e':delta<0?'\u0421\u043f\u0438\u0441\u0430\u043d\u043e':'\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u0430 \u0437\u0430\u043f\u0438\u0441\u044c')+'</small><strong>'+esc(plain(item.name))+'</strong><span>'+esc((delta?(delta>0?'+':'\u2212')+fmt(Math.abs(delta))+' '+(item.unit||'\u0448\u0442.')+' \u00b7 ':'')+'\u041e\u0441\u0442\u0430\u0442\u043e\u043a '+fmt(Number(move.after)))+'</span></li>';
     };
-    return chapters.map(entry=>{
+    const balanceLedgers=['money','xp'].map(currency=>{
+      const title=currency==='money'?'\u0418\u0441\u0442\u043e\u0440\u0438\u044f \u043a\u043e\u0448\u0435\u043b\u044c\u043a\u0430':'\u0418\u0441\u0442\u043e\u0440\u0438\u044f \u043e\u043f\u044b\u0442\u0430',unit=currency==='money'?' \u0440\u0451':' \u043e\u043f\u044b\u0442\u0430';
+      const entries=(data.balances||[]).filter(entry=>entry.currency===currency).reverse();
+      if(!entries.length)return '';
+      return '<details class="akcm-balance-history"><summary>'+title+' \u00b7 '+entries.length+'</summary><ul>'+entries.map(entry=>{
+        const amount=Number(entry.amount),reason=entry.reason||'\u041e\u043f\u0435\u0440\u0430\u0446\u0438\u044f';
+        return '<li><small>'+esc((entry.date||'').slice(0,10))+'</small><strong>'+esc(reason)+'</strong><span>'+esc((amount>0?'+':'\u2212')+fmt(Math.abs(amount))+unit+' \u00b7 \u041e\u0441\u0442\u0430\u0442\u043e\u043a '+fmt(Number(entry.balance)))+'</span></li>';
+      }).join('')+'</ul></details>';
+    }).join('');
+    return (balanceLedgers+chapters.map(entry=>{
       const heading=entry.kind==='inventory'?(entry.initial?'\u041d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u0438\u043d\u0432\u0435\u043d\u0442\u0430\u0440\u044c':'\u0414\u0432\u0438\u0436\u0435\u043d\u0438\u0435 \u0438\u043d\u0432\u0435\u043d\u0442\u0430\u0440\u044f'):entry.initial?'\u041f\u0435\u0440\u0432\u0430\u044f \u0437\u0430\u043f\u0438\u0441\u044c \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430':titles[entry.source];
       const rows=entry.kind==='inventory'?entry.items.map(itemChange):entry.changes.map(techChange);
       return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+(rows.length?'<ul>'+rows.join('')+'</ul>':'<p>\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0439 \u043c\u0435\u0436\u0434\u0443 \u0437\u0430\u043f\u0438\u0441\u044f\u043c\u0438 \u043d\u0435\u0442.</p>')+'</article>';
-    }).join('')||'<p>\u0425\u0440\u043e\u043d\u0438\u043a\u0430 \u043f\u043e\u043a\u0430 \u043f\u0443\u0441\u0442\u0430.</p>';
+    }).join(''))||'<p>\u0425\u0440\u043e\u043d\u0438\u043a\u0430 \u043f\u043e\u043a\u0430 \u043f\u0443\u0441\u0442\u0430.</p>';
   }
   function readElements(raw) {
     const text=decodeNumericEntities(String(raw||''))
@@ -968,7 +1046,7 @@ function akatsukiNetwork() {
   function serviceRequest(record,base) {return serviceRequests(record,base)[0]||null;}
   async function serviceRegistry(adapter,records) {
     const rows=[];
-    for(const record of records){let current={raw:null},state=null;try{if(record.content)state=parse(record.content.textContent);}catch(_){}if(!state){current=await adapter.edit(record.id);state=parse(current.raw);}if(!state)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043f\u0435\u0440\u0435\u043d\u0435\u0441\u0438\u0442\u0435 \u0437\u0430\u043f\u0438\u0441\u044c p'+record.id+' \u0432 \u0430\u043a\u0442\u0443\u0430\u043b\u044c\u043d\u044b\u0439 \u0444\u043e\u0440\u043c\u0430\u0442 \u043c\u0435\u043d\u0435\u0434\u0436\u0435\u0440\u0430.');rows.push({id:String(record.id),state,raw:current.raw});}
+    for(const record of records){let current={raw:null},state=null;try{if(record.content&&!record.archiveSummary)state=parse(record.content.textContent);}catch(_){}if(!state){current=await adapter.edit(record.id);state=parse(current.raw);}if(!state)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043f\u0435\u0440\u0435\u043d\u0435\u0441\u0438\u0442\u0435 \u0437\u0430\u043f\u0438\u0441\u044c p'+record.id+' \u0432 \u0430\u043a\u0442\u0443\u0430\u043b\u044c\u043d\u044b\u0439 \u0444\u043e\u0440\u043c\u0430\u0442 \u043c\u0435\u043d\u0435\u0434\u0436\u0435\u0440\u0430.');rows.push({id:String(record.id),state,raw:current.raw});}
     return rows;
   }
   async function serviceCharacter(adapter,request,registry,base='https://akatsukigood.forum.cool') {
@@ -1065,6 +1143,7 @@ function akatsukiNetwork() {
     const posts=await adapter.posts(state.topicId,true),third=posts[2];
     if(!third||String(third.id)===String(id)||(state.post3&&String(state.post3)!==String(third.id)))throw Error('\u0422\u0440\u0435\u0442\u0438\u0439 \u043f\u043e\u0441\u0442 \u043d\u0435 \u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u043b\u0438\u0447\u043d\u043e\u043c\u0443 \u0434\u0435\u043b\u0443.');
     const existing=await adapter.edit(third.id);
+    if(current.primary)return adapter.write(third.id,existing.raw,card(parse(current.raw)),onStep,true);
     const actualLevel=await sourceLevel(adapter,state);await adapter.write(third.id,existing.raw,card(actualLevel===null?state:{...state,level:actualLevel}),onStep);
   }
   async function synchronize(adapter,id,raw,state,onStep) {
@@ -1101,12 +1180,15 @@ function akatsukiNetwork() {
       }
     }
     const done=clone(state);done.pending=null;delete done.lastBackup;
-    const after=serialize(done);if(onStep)onStep('\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0430\u044e \u0432\u0435\u0440\u0441\u0438\u044e \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435\u2026');await adapter.write(id,raw,after,onStep);return {raw:after,state:done};
+    const after=serialize(done,/"_akcmArchive"\s*:\s*1/.test(raw));if(onStep)onStep('\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0430\u044e \u0432\u0435\u0440\u0441\u0438\u044e \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435\u2026');
+    const result=await adapter.write(id,raw,after,onStep);
+    return result?.primary?{raw:result.raw,state:parse(result.raw)}:{raw:after,state:done};
   }
   async function commit(adapter,id,raw,old,next,onStep) {
     if(onStep)onStep('\u041f\u0440\u043e\u0432\u0435\u0440\u044f\u044e \u043f\u043e\u0441\u0442 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0430 '+id+'\u2026');
     const current=await adapter.edit(id);
     let storageRaw=current.raw;
+    if(current.primary&&!equivalentPost(raw,storageRaw))throw Error('\u0417\u0430\u043f\u0438\u0441\u044c \u0432 \u0431\u0430\u0437\u0435 \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u0430\u0441\u044c. \u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430 \u0437\u0430\u043d\u043e\u0432\u043e.');
     const plans=[];
     if(next.topicId) {
       if(onStep)onStep('\u0418\u0449\u0443 \u043f\u043e\u0441\u0442\u044b \u0442\u0435\u043c\u044b \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430 '+next.topicId+'\u2026');
@@ -1140,8 +1222,9 @@ function akatsukiNetwork() {
     }
     delete next.lastBackup;
     next.pending=plans.length?{id:next.history.at(-1)?.id||('resave-'+Date.now()),plans}:null;
-    const after=serialize(next);if(onStep)onStep('\u0417\u0430\u043f\u0438\u0441\u044b\u0432\u0430\u044e \u043d\u043e\u0432\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0430: '+fmt(after.length)+' \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432\u2026');await adapter.write(id,storageRaw,after,onStep);
-    return synchronize(adapter,id,after,next,onStep);
+    const after=serialize(next,!!current.primary);if(onStep)onStep(current.primary?'\u0417\u0430\u043f\u0438\u0441\u044b\u0432\u0430\u044e \u043d\u043e\u0432\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e \u0432 \u0431\u0430\u0437\u0443\u2026':'\u0417\u0430\u043f\u0438\u0441\u044b\u0432\u0430\u044e \u043d\u043e\u0432\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0430: '+fmt(after.length)+' \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432\u2026');
+    const result=await adapter.write(id,storageRaw,after,onStep);
+    return result?.primary?synchronize(adapter,id,result.raw,parse(result.raw),onStep):synchronize(adapter,id,after,next,onStep);
   }
   function migrate(content,raw) {
     const text=content.innerText||content.textContent,s=fresh(text.split('\n').map(x=>x.trim()).find(Boolean)||'');s.legacy='\u0421\u0442\u0430\u0440\u044b\u0439 \u043f\u043e\u0441\u0442 \u0440\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d \u043f\u0440\u0438 \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0435; \u043f\u043e\u043b\u043d\u044b\u0439 \u0430\u0440\u0445\u0438\u0432 \u043d\u0435 \u0445\u0440\u0430\u043d\u0438\u0442\u0441\u044f, \u0447\u0442\u043e\u0431\u044b \u043d\u0435 \u0440\u0430\u0437\u0434\u0443\u0432\u0430\u0442\u044c \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435.';
@@ -1219,20 +1302,29 @@ function akatsukiNetwork() {
     const mount=document.querySelector(config.mountSelector||'.post .post-content');if(!mount)return;
     const root=document.createElement('div');root.className='akcm';mount.replaceChildren(root);
     watchTheme(root);
-    panel(root,config);
+    const historyApiUrl=config.historyApiUrl??(location.origin==='https://akatsukigood.forum.cool'&&Number(window.GroupID)===1?ARCHIVE_API:'');
+    panel(root,{...config,historyApiUrl});
   }
   function panel(root,config,providedAdapter) {
     const forumBase=config.baseUrl||'https://akatsukigood.forum.cool';
     const categories=config.inventoryCategories||['\u041b\u0438\u0447\u043d\u044b\u0435 \u0432\u0435\u0449\u0438','\u041d\u0430\u0431\u043e\u0440 \u0448\u0438\u043d\u043e\u0431\u0438','\u041c\u0435\u0434\u0438\u0446\u0438\u043d\u0441\u043a\u0438\u0439 \u043d\u0430\u0431\u043e\u0440','\u041a\u043e\u0441\u043c\u0435\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0439 \u043d\u0430\u0431\u043e\u0440 \u043a\u0443\u043d\u043e\u0438\u0447\u0438','\u041d\u0430\u0431\u043e\u0440 \u0410\u043a\u0430\u0446\u0443\u043a\u0438','\u0410\u0440\u0442\u0435\u0444\u0430\u043a\u0442\u044b','\u0411\u0440\u043e\u043d\u044f \u0438 \u0437\u0430\u0449\u0438\u0442\u0430','\u041e\u0440\u0443\u0436\u0438\u0435','\u041c\u0435\u0442\u0430\u0442\u0435\u043b\u044c\u043d\u043e\u0435','\u0420\u0430\u0441\u0445\u043e\u0434\u043d\u0438\u043a\u0438'];
     const originalAdapter=providedAdapter||forumAdapter();
-    const adapter=config.historyApiUrl?archiveAdapter(originalAdapter,config.historyApiUrl,()=>q('#akcm-archive-key').value):originalAdapter;let selected=null,raw='',state=null,busy=false,records=[],draftOp=null,lists={},historyEdits=[],purchase=null,firstAge=null,jobs=[],artifactReads=new Map(),operationQueue=[],serviceRows=[],kits=normalizeKitNames(clone(config.inventoryKits||DEFAULT_KITS)),shopCatalog={items:[],loaded:false,promise:null},specializationCatalog={types:[],allTechniques:[],techniques:[],mastersLoaded:false,loaded:false};
+    let archiveKey;
+    const trustedArchive=config.historyApiUrl===ARCHIVE_API;
+    const getArchiveKey=async()=>{
+      const manual=q('#akcm-archive-key').value.trim();
+      if(manual||!trustedArchive)return manual;
+      archiveKey??=sharedArchiveKey().catch(error=>{archiveKey=null;throw error;});
+      return archiveKey;
+    };
+    const adapter=config.historyApiUrl?archiveAdapter(originalAdapter,config.historyApiUrl,getArchiveKey):originalAdapter;let selected=null,raw='',state=null,databaseRecord=false,busy=false,records=[],draftOp=null,lists={},historyEdits=[],purchase=null,firstAge=null,jobs=[],artifactReads=new Map(),operationQueue=[],serviceRows=[],kits=normalizeKitNames(clone(config.inventoryKits||DEFAULT_KITS)),shopCatalog={items:[],loaded:false,promise:null},specializationCatalog={types:[],allTechniques:[],techniques:[],mastersLoaded:false,loaded:false};
     adapter.storageTopicId=config.storageTopicId||492;
     originalAdapter.storageTopicId=adapter.storageTopicId;
     root.innerHTML='<header><small>\u0410\u0414\u041c\u0418\u041d\u0418\u0421\u0422\u0420\u0410\u0422\u041e\u0420\u0421\u041a\u0410\u042f \u00b7 \u0420\u0415\u0415\u0421\u0422\u0420 \u041f\u0415\u0420\u0421\u041e\u041d\u0410\u0416\u0415\u0419</small><h2>\u0423\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u043b\u0438\u0447\u043d\u044b\u043c\u0438 \u0434\u0435\u043b\u0430\u043c\u0438</h2><p>\u0412\u0441\u0435 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u044f \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f \u043f\u043e \u043a\u043d\u043e\u043f\u043a\u0435 \u00ab\u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c\u00bb.</p></header><div class="akcm-toolbar" role="tablist"><button type="button" role="tab" aria-selected="false" data-action="bulk-tab">\u041c\u0430\u0441\u0441\u043e\u0432\u044b\u0435 \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u0438</button><button type="button" role="tab" aria-selected="true" data-action="registry-tab">\u0420\u0435\u0435\u0441\u0442\u0440 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0435\u0439</button><button type="button" role="tab" aria-selected="false" data-action="events-tab">\u0418\u0432\u0435\u043d\u0442\u044b \u0438 \u0432\u043d\u0438\u043c\u0430\u043d\u0438\u0435</button><button type="button" role="tab" aria-selected="false" data-action="updates-tab">\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u043b\u0438\u0447\u043d\u044b\u0445 \u0434\u0435\u043b</button><button type="button" role="tab" aria-selected="false" data-action="service-tab">\u041c\u0435\u043d\u0435\u0434\u0436\u0435\u0440 \u0441\u043b\u0443\u0436\u0435\u0431\u043d\u043e\u0439 \u0442\u0435\u043c\u044b</button><button type="button" role="tab" aria-selected="false" data-action="postcount-tab">\u041f\u043e\u0434\u0441\u0447\u0451\u0442 \u043f\u043e\u0441\u0442\u043e\u0432</button></div><div id="akcm-registry-view"><div class="akcm-registry-controls"><div class="akcm-registry-filters"><label class="akcm-registry-search-label">\u041f\u043e\u0438\u0441\u043a \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430<input type="search" id="akcm-registry-search" placeholder="\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0438\u043c\u044f \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430" autocomplete="off"></label><label class="akcm-registry-active"><input type="checkbox" id="akcm-active-only" checked><span>\u0422\u043e\u043b\u044c\u043a\u043e \u0430\u043a\u0442\u0438\u0432\u043d\u044b\u0435</span></label><button class="akcm-registry-refresh" type="button" data-action="list">\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u043f\u0438\u0441\u043e\u043a</button></div><div class="akcm-registry-picker"><label>\u041f\u0435\u0440\u0441\u043e\u043d\u0430\u0436<select aria-label="\u041f\u0435\u0440\u0441\u043e\u043d\u0430\u0436" id="akcm-character"><option value="">\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430</option></select></label><button class="akcm-primary" type="button" data-action="load">\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0434\u0430\u043d\u043d\u044b\u0435</button></div></div><p role="status" id="akcm-status">\u041e\u0434\u0438\u043d \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436 \u2014 \u043e\u0434\u0438\u043d \u043f\u043e\u0441\u0442 \u0432 \u0442\u0435\u043c\u0435 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0430.</p><p id="akcm-registry-filter-status" role="status"></p><div id="akcm-editor"></div></div><div id="akcm-bulk-view" hidden><h3>\u041d\u0430\u0447\u0438\u0441\u043b\u0438\u0442\u044c \u043e\u043f\u044b\u0442</h3><p>\u041e\u0434\u043d\u0430 \u0441\u0443\u043c\u043c\u0430 \u0438 \u043e\u0434\u0438\u043d \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439 \u0431\u0443\u0434\u0443\u0442 \u0437\u0430\u043f\u0438\u0441\u0430\u043d\u044b \u043a\u0430\u0436\u0434\u043e\u043c\u0443 \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u043e\u043c\u0443 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0443.</p><label class="akcm-bulk-search">\u041f\u043e\u0438\u0441\u043a \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430<input id="akcm-bulk-search" type="search" placeholder="\u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u0432\u0432\u043e\u0434\u0438\u0442\u044c \u0438\u043c\u044f" autocomplete="off"></label><p id="akcm-bulk-selection" role="status" aria-live="polite"></p><div id="akcm-bulk-characters"></div><p id="akcm-bulk-empty" hidden>\u041f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0438 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u044b.</p><label>\u0421\u0443\u043c\u043c\u0430 \u043e\u043f\u044b\u0442\u0430<input id="akcm-bulk-amount" type="number" min="1" step="1"></label><label>\u041a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439<textarea id="akcm-bulk-comment"></textarea></label><div class="akcm-toolbar"><button type="button" data-action="bulk-apply">\u041d\u0430\u0447\u0438\u0441\u043b\u0438\u0442\u044c \u043e\u043f\u044b\u0442 \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u044b\u043c</button><button type="button" data-action="bulk-new">\u041d\u043e\u0432\u0430\u044f \u043c\u0430\u0441\u0441\u043e\u0432\u0430\u044f \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u044f</button></div><p id="akcm-bulk-status" role="status"></p><div id="akcm-bulk-results"></div></div><div id="akcm-events-view" hidden><div data-ak-events-admin></div></div><div id="akcm-postcount-view" hidden></div>';
     root.insertAdjacentHTML('beforeend','<div id="akcm-service-view" hidden><h3>\u041c\u0435\u043d\u0435\u0434\u0436\u0435\u0440 \u0441\u043b\u0443\u0436\u0435\u0431\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u2116550</h3><p>\u0420\u0430\u0437\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u044f, \u043f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0435\u0439 \u0438 \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u043f\u0438\u0441\u0430\u043d\u0438\u044f. \u0423\u0436\u0435 \u0437\u0430\u043f\u0438\u0441\u0430\u043d\u043d\u044b\u0435 \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u0438 \u0431\u0443\u0434\u0443\u0442 \u043f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u044b.</p><button type="button" data-action="service-scan">\u0420\u0430\u0437\u043e\u0431\u0440\u0430\u0442\u044c \u043d\u043e\u0432\u044b\u0435 \u0437\u0430\u044f\u0432\u043a\u0438</button><button type="button" data-action="service-scan-all">\u041f\u0440\u043e\u0441\u043c\u043e\u0442\u0440\u0435\u0442\u044c \u0432\u0441\u044e \u0442\u0435\u043c\u0443</button><div id="akcm-service-rows"></div><button type="button" data-action="service-apply">\u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u0430\u043d\u0438\u044f</button><p id="akcm-service-status" role="status"></p></div>');
     root.insertAdjacentHTML('beforeend','<div id="akcm-updates-view" hidden><h3>\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u043b\u0438\u0447\u043d\u044b\u0445 \u0434\u0435\u043b</h3><h4>\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u0442\u0438\u0445\u0438\u0438</h4><p>\u0421\u0442\u0438\u0445\u0438\u0438 \u0447\u0438\u0442\u0430\u044e\u0442\u0441\u044f \u0438\u0437 \u0441\u0441\u044b\u043b\u043e\u043a \u0438 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u043e\u0432 \u00ab\u0422\u0435\u0445\u043d\u0438\u043a\u0430/\u0422\u0435\u0445\u043d\u0438\u043a\u0438 \u042d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 \u2026\u00bb \u0432\u0442\u043e\u0440\u043e\u0433\u043e \u043f\u043e\u0441\u0442\u0430 \u041b\u0414. \u041e\u0431\u043d\u043e\u0432\u043b\u044f\u0435\u0442\u0441\u044f \u0437\u0430\u043f\u0438\u0441\u044c \u043c\u0435\u043d\u0435\u0434\u0436\u0435\u0440\u0430 \u0438 \u0431\u043b\u043e\u043a \u00ab\u0421\u0442\u0438\u0445\u0438\u0438\u00bb \u043f\u043e\u0441\u043b\u0435 \u0441\u043f\u0435\u0446\u0438\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0439 \u0432 \u0442\u0440\u0435\u0442\u044c\u0435\u043c \u043f\u043e\u0441\u0442\u0435.</p><button type="button" data-action="updates-list">\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u043f\u0438\u0441\u043e\u043a</button><button type="button" data-action="updates-all">\u0412\u044b\u0431\u0440\u0430\u0442\u044c \u0432\u0441\u0435\u0445 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u044b\u0445</button><div id="akcm-updates-characters"></div><button type="button" data-action="updates-elements">\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u0442\u0438\u0445\u0438\u0438 \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u044b\u0445 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0435\u0439</button><p id="akcm-updates-status" role="status"></p><div id="akcm-updates-results"></div></div>');
     const q=sel=>root.querySelector(sel), val=id=>q('#akcm-'+id)?.value||'', message=(text,error=false)=>{q('#akcm-status').textContent=text;q('#akcm-status').classList.toggle('error',error);const local=q('#akcm-action-status');if(local){local.textContent=text;local.classList.toggle('error',error);}};
-    if(adapter.archiveEnabled)root.querySelector('[role=tablist]').insertAdjacentHTML('beforebegin','<details class="akcm-archive-access"><summary>\u0414\u043e\u0441\u0442\u0443\u043f \u043a \u0430\u0440\u0445\u0438\u0432\u0443 \u0448\u0438\u043d\u043e\u0431\u0438</summary><label>\u041a\u043b\u044e\u0447 \u0430\u0440\u0445\u0438\u0432\u0430<input id="akcm-archive-key" type="password" autocomplete="off" spellcheck="false"></label><button type="button" data-action="archive-all">\u0421\u043d\u044f\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u0447\u0430\u0441\u0442\u044c \u043f\u043e \u0440\u0435\u0435\u0441\u0442\u0440\u0443</button><p id="akcm-archive-batch" aria-live="polite"></p></details>');
+    if(adapter.archiveEnabled)root.querySelector('[role=tablist]').insertAdjacentHTML('beforebegin','<details class="akcm-archive-access"><summary>\u0414\u043e\u0441\u0442\u0443\u043f \u043a \u0430\u0440\u0445\u0438\u0432\u0443 \u0448\u0438\u043d\u043e\u0431\u0438</summary><label>\u041a\u043b\u044e\u0447 \u0430\u0440\u0445\u0438\u0432\u0430<input id="akcm-archive-key" type="password" autocomplete="off" spellcheck="false"></label><button type="button" data-action="archive-all">\u0421\u043d\u044f\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u0447\u0430\u0441\u0442\u044c \u043f\u043e \u0440\u0435\u0435\u0441\u0442\u0440\u0443</button> <button type="button" data-action="archive-migrate-all">\u041c\u0438\u0433\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432\u0435\u0441\u044c \u0440\u0435\u0435\u0441\u0442\u0440 \u0432 \u0411\u0414</button><p id="akcm-archive-batch" aria-live="polite"></p></details>');
     let technicalSnapshot=null,firstSnapshot=null,levelLoaded=false,bulkBatch=null,activeTopics=null,activeRequest=null;const bulkCacheKey='akcm-bulk-xp:'+String(window.UserID||'');try{bulkBatch=JSON.parse(localStorage.getItem(bulkCacheKey)||'null');}catch(_){}
     const field=(id,label,value='',type='text')=>'<label>'+esc(label)+'<input id="akcm-'+id+'" type="'+type+'" value="'+esc(value)+'"></label>';
     const area=(id,label,value='')=>'<label>'+esc(label)+'<textarea id="akcm-'+id+'">'+esc(value)+'</textarea></label>';
@@ -1414,7 +1506,7 @@ function akatsukiNetwork() {
       const t=totals(state);draftOp=null;operationQueue=[];lists=Object.fromEntries(Object.keys(columns).map(k=>[k,clone(state[k])]));historyEdits=[];purchase=null;jobs=clone(jobsOf(state));
       q('#akcm-editor').innerHTML='<div class="akcm-metrics"><div><small>\u041e\u041f\u042b\u0422</small><strong>'+fmt(t.xp)+'</strong></div><div><small>\u041a\u041e\u0428\u0415\u041b\u0401\u041a \u00b7 \u0420\u0401</small><strong>'+fmt(t.money)+'</strong></div></div>'+(state.pending?'<p class="error">\u041e\u043f\u0435\u0440\u0430\u0446\u0438\u044f \u0437\u0430\u043f\u0438\u0441\u0430\u043d\u0430. \u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044c \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430.</p><button type="button" data-action="sync">\u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c \u0441\u0438\u043d\u0445\u0440\u043e\u043d\u0438\u0437\u0430\u0446\u0438\u044e</button>':'')+
         '<fieldset '+(state.pending?'disabled':'')+'><section><h3>\u0422\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u0430\u044f \u0438\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u044f</h3><div class="akcm-grid">'+field('name','\u0418\u043c\u044f',state.name)+field('currentPlayerId','\u0422\u0435\u043a\u0443\u0449\u0438\u0439 \u0438\u0433\u0440\u043e\u043a (ID \u043f\u0440\u043e\u0444\u0438\u043b\u044f)',state.currentPlayerId||'','number')+field('topicUrl','\u0421\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u0442\u0435\u043c\u0443 \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430 (\u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u043e)',state.topicId?forumBase+'/viewtopic.php?id='+state.topicId:'','url')+'</div><details><summary>ID \u043f\u043e\u0441\u0442\u043e\u0432 \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430</summary><div class="akcm-grid">'+field('post2','ID \u043f\u043e\u0441\u0442\u0430 2 (\u043e\u043f\u0440\u0435\u0434\u0435\u043b\u044f\u0435\u0442\u0441\u044f \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438)',state.post2)+field('post3','ID \u043f\u043e\u0441\u0442\u0430 3 (\u043e\u043f\u0440\u0435\u0434\u0435\u043b\u044f\u0435\u0442\u0441\u044f \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438)',state.post3)+'</div></details>'+area('details','\u041f\u0443\u0431\u043b\u0438\u0447\u043d\u044b\u0435 \u0441\u0432\u0435\u0434\u0435\u043d\u0438\u044f',state.details)+specializationEditor()+'<section><h3>\u0421\u0442\u0438\u0445\u0438\u0438</h3><p>'+esc((state.elements||[]).join(', ')||'\u041d\u0435 \u0443\u043a\u0430\u0437\u0430\u043d\u044b')+'</p><label><input type="checkbox" id="akcm-refreshElements"> \u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u0442\u0438\u0445\u0438\u0438 \u0438\u0437 \u0432\u0442\u043e\u0440\u043e\u0433\u043e \u043f\u043e\u0441\u0442\u0430 \u041b\u0414 \u043f\u0440\u0438 \u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u0438\u0438</label></section>'+area('privateNotes','\u0417\u0430\u043c\u0435\u0442\u043a\u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438',state.privateNotes)+'</section>'+adminHistoryView(state)+
-        (!state.revision?'<section><h3>\u041f\u0435\u0440\u0432\u043e\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u0435\u0440\u0435\u043d\u043e\u0441</h3><p>\u041e\u0441\u0442\u0430\u0442\u043a\u0438 \u0431\u0435\u0440\u0443\u0442\u0441\u044f \u0438\u0437 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u043e\u0439 \u0432\u0435\u0440\u0441\u0438\u0438 0. \u0421\u0442\u0430\u0440\u044b\u0435 \u043d\u0430\u0433\u0440\u0430\u0434\u044b \u043f\u043e\u0432\u0442\u043e\u0440\u043d\u043e \u043d\u0435 \u043d\u0430\u0447\u0438\u0441\u043b\u044f\u044e\u0442\u0441\u044f. \u041f\u043e\u043b\u044f \u043d\u0438\u0436\u0435 \u043d\u0443\u0436\u043d\u044b \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0440\u0443\u0447\u043d\u043e\u0439 \u0437\u0430\u043c\u0435\u043d\u044b \u0438\u0441\u0445\u043e\u0434\u043d\u043e\u0433\u043e \u043e\u0441\u0442\u0430\u0442\u043a\u0430.</p><label><input type="checkbox" id="akcm-overrideOpening"> \u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u0438\u0441\u0445\u043e\u0434\u043d\u044b\u0435 \u043e\u0441\u0442\u0430\u0442\u043a\u0438 \u0432\u0440\u0443\u0447\u043d\u0443\u044e</label><div class="akcm-grid">'+field('openingMoney','\u0422\u0435\u043a\u0443\u0449\u0438\u0435 \u0434\u0435\u043d\u044c\u0433\u0438',state.opening.money,'number')+field('openingXp','\u0422\u0435\u043a\u0443\u0449\u0438\u0439 \u043e\u043f\u044b\u0442',state.opening.xp,'number')+'</div><label><input type="checkbox" id="akcm-migrated"> \u042f \u043f\u0440\u043e\u0432\u0435\u0440\u0438\u043b \u043e\u0441\u0442\u0430\u0442\u043a\u0438 \u0438 \u043f\u0435\u0440\u0435\u043d\u0451\u0441 \u0441\u043f\u0438\u0441\u043a\u0438 \u0438\u0437 \u0441\u0442\u0430\u0440\u043e\u0433\u043e \u043f\u043e\u0441\u0442\u0430</label><details><summary>\u0418\u0441\u0445\u043e\u0434\u043d\u044b\u0439 \u043f\u043e\u0441\u0442 (\u0430\u0440\u0445\u0438\u0432)</summary><pre>'+esc(state.legacy||'\u041d\u043e\u0432\u044b\u0439 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436')+'</pre></details></section>':'')+
+        (!state.revision&&!databaseRecord?'<section><h3>\u041f\u0435\u0440\u0432\u043e\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u0435\u0440\u0435\u043d\u043e\u0441</h3><p>\u041e\u0441\u0442\u0430\u0442\u043a\u0438 \u0431\u0435\u0440\u0443\u0442\u0441\u044f \u0438\u0437 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u043e\u0439 \u0432\u0435\u0440\u0441\u0438\u0438 0. \u0421\u0442\u0430\u0440\u044b\u0435 \u043d\u0430\u0433\u0440\u0430\u0434\u044b \u043f\u043e\u0432\u0442\u043e\u0440\u043d\u043e \u043d\u0435 \u043d\u0430\u0447\u0438\u0441\u043b\u044f\u044e\u0442\u0441\u044f. \u041f\u043e\u043b\u044f \u043d\u0438\u0436\u0435 \u043d\u0443\u0436\u043d\u044b \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0440\u0443\u0447\u043d\u043e\u0439 \u0437\u0430\u043c\u0435\u043d\u044b \u0438\u0441\u0445\u043e\u0434\u043d\u043e\u0433\u043e \u043e\u0441\u0442\u0430\u0442\u043a\u0430.</p><label><input type="checkbox" id="akcm-overrideOpening"> \u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u0438\u0441\u0445\u043e\u0434\u043d\u044b\u0435 \u043e\u0441\u0442\u0430\u0442\u043a\u0438 \u0432\u0440\u0443\u0447\u043d\u0443\u044e</label><div class="akcm-grid">'+field('openingMoney','\u0422\u0435\u043a\u0443\u0449\u0438\u0435 \u0434\u0435\u043d\u044c\u0433\u0438',state.opening.money,'number')+field('openingXp','\u0422\u0435\u043a\u0443\u0449\u0438\u0439 \u043e\u043f\u044b\u0442',state.opening.xp,'number')+'</div><label><input type="checkbox" id="akcm-migrated"> \u042f \u043f\u0440\u043e\u0432\u0435\u0440\u0438\u043b \u043e\u0441\u0442\u0430\u0442\u043a\u0438 \u0438 \u043f\u0435\u0440\u0435\u043d\u0451\u0441 \u0441\u043f\u0438\u0441\u043a\u0438 \u0438\u0437 \u0441\u0442\u0430\u0440\u043e\u0433\u043e \u043f\u043e\u0441\u0442\u0430</label><details><summary>\u0418\u0441\u0445\u043e\u0434\u043d\u044b\u0439 \u043f\u043e\u0441\u0442 (\u0430\u0440\u0445\u0438\u0432)</summary><pre>'+esc(state.legacy||'\u041d\u043e\u0432\u044b\u0439 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436')+'</pre></details></section>':'')+
         '<section id="akcm-operations"><h3>\u041e\u043f\u0435\u0440\u0430\u0446\u0438\u0438</h3>'+area('reason','\u041e\u0441\u043d\u043e\u0432\u0430\u043d\u0438\u0435 / \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u044d\u043f\u0438\u0437\u043e\u0434')+field('operationUrl','\u0421\u0441\u044b\u043b\u043a\u0430 \u043a \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u0438','','url')+'<div class="akcm-operation-list"><div class="akcm-operation-card">'+field('money','\u0414\u0435\u043d\u044c\u0433\u0438: + \u043d\u0430\u0447\u0438\u0441\u043b\u0438\u0442\u044c / \u2212 \u0441\u043f\u0438\u0441\u0430\u0442\u044c',0,'number')+'<button type="button" data-confirm-operation="money">\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u044e \u0441 \u0434\u0435\u043d\u044c\u0433\u0430\u043c\u0438</button></div><div class="akcm-operation-card">'+field('xp','\u041e\u043f\u044b\u0442: + \u043d\u0430\u0447\u0438\u0441\u043b\u0438\u0442\u044c / \u2212 \u0441\u043f\u0438\u0441\u0430\u0442\u044c',0,'number')+'<button type="button" data-confirm-operation="xp">\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u044e \u0441 \u043e\u043f\u044b\u0442\u043e\u043c</button></div><div class="akcm-operation-card"><div><h4>\u041f\u043e\u0432\u044b\u0448\u0435\u043d\u0438\u0435 \u0443\u0440\u043e\u0432\u043d\u044f \u0437\u0430 \u043e\u043f\u044b\u0442</h4>'+field('levelFrom','\u0421 \u0443\u0440\u043e\u0432\u043d\u044f','','number')+field('levelTo','\u0414\u043e \u0443\u0440\u043e\u0432\u043d\u044f','','number')+field('levelNote','\u0414\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439 (\u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u043e)')+'<p id="akcm-level-cost" aria-live="polite">\u0423\u043a\u0430\u0436\u0438\u0442\u0435 \u0443\u0440\u043e\u0432\u043d\u0438 \u043e\u0442 1 \u0434\u043e 20.</p></div><button type="button" data-confirm-level>\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044c \u0441\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u043e\u043f\u044b\u0442\u0430</button></div></div><h4>\u041a\u0443\u043f\u0438\u0442\u044c \u044f\u0447\u0435\u0439\u043a\u0438 \u0442\u0435\u0445\u043d\u0438\u043a \u0437\u0430 \u043e\u043f\u044b\u0442</h4><div class="akcm-slots">'+RANKS.slice(0,6).map(r=>field('slot'+r,r+' \u00b7 '+SLOT_PRICES[r]+' \u043e\u043f\u044b\u0442\u0430',0,'number')).join('')+'</div><p id="akcm-slot-cost">\u041a \u0441\u043f\u0438\u0441\u0430\u043d\u0438\u044e: 0 \u043e\u043f\u044b\u0442\u0430</p><button type="button" data-confirm-slots>\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044c \u043f\u043e\u043a\u0443\u043f\u043a\u0443 \u044f\u0447\u0435\u0435\u043a</button><div id="akcm-operation-queue"></div></section>'+
         '<section><h3>\u0420\u0430\u0431\u043e\u0442\u0430 \u0438 \u0437\u0430\u0440\u043f\u043b\u0430\u0442\u0430</h3><div class="akcm-grid">'+field('job','\u0414\u043e\u043b\u0436\u043d\u043e\u0441\u0442\u044c',state.job.title)+field('salary','\u0421\u0442\u0430\u0432\u043a\u0430 \u0437\u0430 \u043c\u0435\u0441\u044f\u0446, \u0440\u0451',state.job.salary,'number')+field('months','\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0437\u0430\u0440\u043f\u043b\u0430\u0442\u0443 \u0437\u0430 \u043c\u0435\u0441\u044f\u0446\u0435\u0432',0,'number')+field('period','\u041f\u0435\u0440\u0438\u043e\u0434 (\u043d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0441\u044e\u0436\u0435\u0442\u043d\u044b\u0435 01\u201303, 999 \u0433\u043e\u0434)')+'</div></section>'+
         Object.entries(columns).map(([k,c])=>table(k,{inventory:'\u0418\u043d\u0432\u0435\u043d\u0442\u0430\u0440\u044c',property:'\u041b\u0438\u0447\u043d\u043e\u0435 \u0438\u043c\u0443\u0449\u0435\u0441\u0442\u0432\u043e',missions:'\u0412\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u043d\u044b\u0435 \u043c\u0438\u0441\u0441\u0438\u0438',quests:'\u0412\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u043d\u044b\u0435 \u043a\u0432\u0435\u0441\u0442\u044b'}[k],c)).join('')+
@@ -1425,8 +1517,8 @@ function akatsukiNetwork() {
       const editor=q('#akcm-editor'), main=document.createElement('div');main.id='akcm-main-tab';
       while(editor.firstChild)main.appendChild(editor.firstChild);editor.appendChild(main);
       if(adapter.archiveEnabled){
-        main.insertAdjacentHTML('afterbegin','<section class="akcm-archive"><header><h3>\u0425\u0440\u043e\u043d\u0438\u043a\u0430 \u0448\u0438\u043d\u043e\u0431\u0438</h3></header><div class="akcm-toolbar"><button type="button" data-action="archive-read">\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0445\u0440\u043e\u043d\u0438\u043a\u0443</button><button type="button" data-action="archive-current">\u0421\u043d\u044f\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u0447\u0430\u0441\u0442\u044c</button><button type="button" data-action="archive-compact" '+(state.pending?'disabled':'')+'>\u041f\u0435\u0440\u0435\u043d\u0435\u0441\u0442\u0438 \u0437\u0430\u043f\u0438\u0441\u044c \u0432 \u0431\u0430\u0437\u0443</button></div><details><summary>\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u043f\u0440\u043e\u0448\u043b\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e</summary>'+field('archive-date','\u0414\u0430\u0442\u0430 \u0438 \u0432\u0440\u0435\u043c\u044f \u0441\u0442\u0430\u0440\u043e\u0439 \u0432\u0435\u0440\u0441\u0438\u0438','','datetime-local')+area('archive-raw','BBCode \u0432\u0442\u043e\u0440\u043e\u0433\u043e \u043f\u043e\u0441\u0442\u0430')+'<button type="button" data-action="archive-import">\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0432 \u0445\u0440\u043e\u043d\u0438\u043a\u0443</button></details><p id="akcm-archive-status" aria-live="polite"></p><div id="akcm-archive-timeline" class="akcm-archive-timeline"></div></section>');
-        if(val('archive-key'))showArchive().catch(error=>{const status=q('#akcm-archive-status');if(status)status.textContent=error.message;});
+        main.insertAdjacentHTML('afterbegin','<section class="akcm-archive"><header><h3>\u0425\u0440\u043e\u043d\u0438\u043a\u0430 \u0448\u0438\u043d\u043e\u0431\u0438</h3></header><div class="akcm-toolbar"><button type="button" data-action="archive-read">\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0445\u0440\u043e\u043d\u0438\u043a\u0443</button><button type="button" data-action="archive-current">\u0421\u043d\u044f\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u0447\u0430\u0441\u0442\u044c</button><button type="button" data-action="archive-migrate" '+(state.pending?'disabled':'')+'>\u041c\u0438\u0433\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0411\u0414</button><button type="button" data-action="archive-publish" '+(state.pending||!state.topicId?'disabled':'')+'>\u041e\u043f\u0443\u0431\u043b\u0438\u043a\u043e\u0432\u0430\u0442\u044c \u0442\u0440\u0435\u0442\u0438\u0439 \u043f\u043e\u0441\u0442 \u0438\u0437 \u0411\u0414</button></div><details><summary>\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u043f\u0440\u043e\u0448\u043b\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e</summary>'+field('archive-date','\u0414\u0430\u0442\u0430 \u0438 \u0432\u0440\u0435\u043c\u044f \u0441\u0442\u0430\u0440\u043e\u0439 \u0432\u0435\u0440\u0441\u0438\u0438','','datetime-local')+area('archive-raw','BBCode \u0432\u0442\u043e\u0440\u043e\u0433\u043e \u043f\u043e\u0441\u0442\u0430')+'<button type="button" data-action="archive-import">\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0432 \u0445\u0440\u043e\u043d\u0438\u043a\u0443</button></details><p id="akcm-archive-status" aria-live="polite"></p><div id="akcm-archive-timeline" class="akcm-archive-timeline"></div></section>');
+        showArchive().catch(error=>{const status=q('#akcm-archive-status');if(status)status.textContent=error.message;});
       }
       drawKitDescription();
       loadShopCatalog().catch(()=>{});
@@ -1491,14 +1583,14 @@ function akatsukiNetwork() {
       lists.inventory=next;purchase=receipt;drawList('inventory');q('#akcm-purchase-status').textContent='\u0412 \u0447\u0435\u0440\u043d\u043e\u0432\u0438\u043a \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u043e '+receipt.items.length+' \u043f\u043e\u0437\u0438\u0446\u0438\u0439. \u0411\u0443\u0434\u0435\u0442 \u0441\u043f\u0438\u0441\u0430\u043d\u043e '+fmt(receipt.amount)+' \u0440\u0451.'+(fallback.length?' \u0411\u0435\u0437 \u0442\u0438\u043f\u0430 \u0432 \u043c\u0430\u0441\u0442\u0435\u0440-\u043f\u043e\u0441\u0442\u0435: '+fallback.join(', ')+' \u2014 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u043e \u0432 \u00ab\u041d\u0430\u0431\u043e\u0440 \u0448\u0438\u043d\u043e\u0431\u0438\u00bb.':'');
     }
     async function collect(mode='apply') {
-      if(!state.revision&&!q('#akcm-migrated').checked)throw Error('\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043f\u0435\u0440\u0432\u043e\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u0435\u0440\u0435\u043d\u043e\u0441 \u0434\u0430\u043d\u043d\u044b\u0445.');
+      if(!state.revision&&!databaseRecord&&!q('#akcm-migrated').checked)throw Error('\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043f\u0435\u0440\u0432\u043e\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u0435\u0440\u0435\u043d\u043e\u0441 \u0434\u0430\u043d\u043d\u044b\u0445.');
       const draft=clone(state);
       for(const k of ['name','currentPlayerId','post2','post3','details','privateNotes'])draft[k]=val(k).trim();draft.specializations=Array.from(root.querySelectorAll('.akcm-specialization-check:checked')).map(input=>input.value);draft.specializationTechniques=Array.from(root.querySelectorAll('.akcm-specialization-technique-check:checked')).map(input=>({name:input.dataset.name,url:input.value}));if(draft.specializations.length+draft.specializationTechniques.length>3)throw Error('\u041c\u043e\u0436\u043d\u043e \u0432\u044b\u0431\u0440\u0430\u0442\u044c \u043d\u0435 \u0431\u043e\u043b\u0435\u0435 \u0442\u0440\u0451\u0445 \u0441\u043f\u0435\u0446\u0438\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0439 \u0432\u0441\u0435\u0433\u043e.');
       draft.topicId=topicIdFromLink(val('topicUrl').trim(),forumBase);
       if(draft.topicId!==val('topicId'))throw Error('\u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u00ab\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u0441\u044b\u043b\u043a\u0443 \u0438 ID\u00bb \u043f\u0435\u0440\u0435\u0434 \u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u0438\u0435\u043c.');
       if(q('#akcm-refreshElements')?.checked)draft.elements=await sourceElements(adapter,draft);
       draft.level=state.level;draft.jobs=clone(jobs);draft.job=clone(jobs.find(j=>j.id===val('salaryJob'))||{title:'',salary:0});
-      if(!state.revision&&q('#akcm-overrideOpening')?.checked)draft.opening={money:num(val('openingMoney'),'\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0435 \u0434\u0435\u043d\u044c\u0433\u0438'),xp:num(val('openingXp'),'\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u043e\u043f\u044b\u0442')};
+      if(!state.revision&&!databaseRecord&&q('#akcm-overrideOpening')?.checked)draft.opening={money:num(val('openingMoney'),'\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0435 \u0434\u0435\u043d\u044c\u0433\u0438'),xp:num(val('openingXp'),'\u043d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u043e\u043f\u044b\u0442')};
       if(!draft.topicId){draft.post2='';draft.post3='';}
       if(root.querySelector('.akcm-entry'))throw Error('\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0438\u043b\u0438 \u043e\u0442\u043c\u0435\u043d\u0438\u0442\u0435 \u043e\u0442\u043a\u0440\u044b\u0442\u0443\u044e \u0444\u043e\u0440\u043c\u0443 \u0437\u0430\u043f\u0438\u0441\u0438.');
       for(const key of Object.keys(columns))draft[key]=clone(lists[key]);
@@ -1518,14 +1610,14 @@ function akatsukiNetwork() {
       }
       return transitionBatch(state,draft,operations);
     }
-    function registryTopic(p){try{const text=p.content?.textContent||'',data=archivePointer(text)||parse(text);if(data?.topicId)return String(data.topicId);const links=p.content?.querySelectorAll?.('a[href*="viewtopic.php"]')||[];for(const a of links)if(/\u043b\u0438\u0447\u043d\u043e\u0435 \u0434\u0435\u043b\u043e|\u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u043b\u0434|^\u043b\u0434$/i.test(a.textContent)){return String(topicIdFromLink(a.getAttribute('href'),forumBase)||'');}}catch(_){}return '';}
+    function registryTopic(p){try{const text=p.content?.textContent||'',data=p.archiveSummary||archivePointer(text)||parse(text);if(p.archiveSummary)return String(data.topicId||'');if(data?.topicId)return String(data.topicId);const links=p.content?.querySelectorAll?.('a[href*="viewtopic.php"]')||[];for(const a of links)if(/\u043b\u0438\u0447\u043d\u043e\u0435 \u0434\u0435\u043b\u043e|\u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u043b\u0434|^\u043b\u0434$/i.test(a.textContent)){return String(topicIdFromLink(a.getAttribute('href'),forumBase)||'');}}catch(_){}return '';}
     async function drawRegistry(){const box=q('#akcm-registry-filter-status'),only=q('#akcm-active-only').checked;if(only&&!activeTopics){box.textContent='\u0427\u0438\u0442\u0430\u0435\u043c \u0440\u0430\u0437\u0434\u0435\u043b \u0430\u043a\u0442\u0438\u0432\u043d\u044b\u0445 \u043b\u0438\u0447\u043d\u044b\u0445 \u0434\u0435\u043b\u2026';if(!activeRequest)activeRequest=activePersonalTopics(path=>akatsukiNetwork().document(new URL(path,forumBase).href,true),forumBase).then(value=>activeTopics=value).finally(()=>activeRequest=null);try{await activeRequest;return drawRegistry();}catch(error){q('#akcm-character').innerHTML='<option value="">\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0441\u0442\u044c</option>';box.textContent=error.message;return;}}const previous=val('character'),term=q('#akcm-registry-search').value.trim().toLocaleLowerCase('ru').replace(/\u0451/g,'\u0435'),filtered=records.filter(p=>postLabelFromContent(p).toLocaleLowerCase('ru').replace(/\u0451/g,'\u0435').includes(term)&&(!only||activeTopics.has(registryTopic(p))));q('#akcm-character').innerHTML='<option value="">\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430</option>'+filtered.map(p=>'<option value="'+esc(p.id)+'">'+esc(postLabelFromContent(p))+'</option>').join('');if(filtered.some(p=>String(p.id)===previous))q('#akcm-character').value=previous;box.textContent='\u041d\u0430\u0439\u0434\u0435\u043d\u043e: '+filtered.length+' \u0438\u0437 '+records.length;}
     function drawBulk(){const ids=bulkBatch?.ids||[];q('#akcm-bulk-characters').innerHTML=records.map(p=>'<label data-bulk-name="'+esc(postLabelFromContent(p).toLocaleLowerCase('ru').replace(/\u0451/g,'\u0435'))+'"><input type="checkbox" data-bulk-character value="'+esc(p.id)+'" '+(ids.includes(String(p.id))?'checked ':'')+(bulkBatch?'disabled':'')+'>'+esc(postLabelFromContent(p))+'</label>').join('')||'<p>\u0412 \u0440\u0435\u0435\u0441\u0442\u0440\u0435 \u043d\u0435\u0442 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0435\u0439.</p>';q('#akcm-bulk-amount').value=bulkBatch?.amount||'';q('#akcm-bulk-comment').value=bulkBatch?.comment||'';q('#akcm-bulk-amount').disabled=!!bulkBatch;q('#akcm-bulk-comment').disabled=!!bulkBatch;q('[data-action="bulk-apply"]').textContent=bulkBatch?.complete?'\u041d\u0430\u0447\u0438\u0441\u043b\u0435\u043d\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u043e':bulkBatch?'\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u043d\u0430\u0447\u0438\u0441\u043b\u0435\u043d\u0438\u0435':'\u041d\u0430\u0447\u0438\u0441\u043b\u0438\u0442\u044c \u043e\u043f\u044b\u0442 \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u044b\u043c';q('[data-action="bulk-apply"]').disabled=!!bulkBatch?.complete;filterBulk();}
     function filterBulk(){const term=q('#akcm-bulk-search').value.trim().toLocaleLowerCase('ru').replace(/\u0451/g,'\u0435'),rows=Array.from(root.querySelectorAll('[data-bulk-name]'));let shown=0;rows.forEach(row=>{row.hidden=!row.dataset.bulkName.includes(term);if(!row.hidden)shown++;});const selected=root.querySelectorAll('[data-bulk-character]:checked').length;q('#akcm-bulk-selection').textContent='\u0412\u044b\u0431\u0440\u0430\u043d\u043e: '+selected+' \u00b7 \u041d\u0430\u0439\u0434\u0435\u043d\u043e: '+shown+' \u0438\u0437 '+rows.length;q('#akcm-bulk-empty').hidden=shown>0;}
     function bulkReport(results){q('#akcm-bulk-results').innerHTML=results.map(r=>'<p>'+esc(r.name)+': '+(r.ok?(r.repeated?'\u0443\u0436\u0435 \u043d\u0430\u0447\u0438\u0441\u043b\u0435\u043d\u043e, \u043f\u043e\u0432\u0442\u043e\u0440 \u043f\u0440\u043e\u043f\u0443\u0449\u0435\u043d':'\u043d\u0430\u0447\u0438\u0441\u043b\u0435\u043d\u043e'):'\u043e\u0448\u0438\u0431\u043a\u0430: '+esc(r.error))+'</p>').join('');}
     function drawUpdates(){
       q('#akcm-updates-characters').innerHTML=records.map(record=>{
-        let data;try{const text=record.content?.textContent||'';data=archivePointer(text)||parse(text);}catch(_){}
+        let data;try{const text=record.content?.textContent||'';data=record.archiveSummary||archivePointer(text)||parse(text);}catch(_){}
         const available=data?.topicId&&(!data.pending||data.pending.id?.startsWith('elements:')||data.version);
         return '<label style="display:block"><input type="checkbox" data-update-character value="'+esc(record.id)+'" '+(available?'':'disabled')+'> '+esc(data?.name||postLabelFromContent(record))+(available?'':' \u2014 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u041b\u0414 \u0438\u043b\u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u0435 \u043f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0443\u044e \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u044e')+'</label>';
       }).join('')||'<p>\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043f\u0438\u0441\u043e\u043a \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0435\u0439.</p>';
@@ -1540,6 +1632,22 @@ function akatsukiNetwork() {
       if(timeline===q('#akcm-archive-timeline')&&id===selected)timeline.innerHTML=archiveTimeline(result);
     }
     async function archiveAction(name){
+      if(name==='archive-migrate-all'){
+        const status=q('#akcm-archive-batch');
+        records=(await adapter.posts(config.storageTopicId||492)).slice(1);
+        let migrated=0,existing=0;const errors=[];
+        for(const [index,entry] of records.entries()){
+          status.textContent='\u041c\u0438\u0433\u0440\u0430\u0446\u0438\u044f '+(index+1)+' \u0438\u0437 '+records.length+' \u00b7 '+postLabelFromContent(entry);
+          try{
+            const result=await adapter.migrateRecord(entry.id);
+            if(result.migrated)migrated++;else existing++;
+            if(String(selected)===String(entry.id)){raw=result.raw;state=parse(raw);databaseRecord=true;levelLoaded=!!state.topicId;render();}
+          }catch(error){errors.push(postLabelFromContent(entry)+' \u2014 '+error.message);}
+        }
+        await drawRegistry();drawBulk();
+        status.textContent='\u041f\u0435\u0440\u0435\u043d\u0435\u0441\u0435\u043d\u043e: '+migrated+' \u00b7 \u0443\u0436\u0435 \u0432 \u0431\u0430\u0437\u0435: '+existing+(errors.length?' \u00b7 '+errors.join(' | '):'');
+        return;
+      }
       if(name==='archive-all'){
         const status=q('#akcm-archive-batch');
         const entries=(await adapter.posts(config.storageTopicId||492)).slice(1);
@@ -1559,12 +1667,18 @@ function akatsukiNetwork() {
       if(!selected||!state)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430.');
       const status=q('#akcm-archive-status');
       if(name==='archive-read'){await showArchive();status.textContent='\u0425\u0440\u043e\u043d\u0438\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u0430.';return;}
+      if(name==='archive-migrate'){
+        const result=await adapter.migrateRecord(selected);
+        raw=result.raw;state=parse(raw);databaseRecord=true;levelLoaded=!!state.topicId;render();
+        message(result.migrated?'\u041f\u0435\u0440\u0441\u043e\u043d\u0430\u0436 \u043f\u0435\u0440\u0435\u043d\u0435\u0441\u0451\u043d. \u041c\u0435\u043d\u0435\u0434\u0436\u0435\u0440 \u0447\u0438\u0442\u0430\u0435\u0442 \u0435\u0433\u043e \u0434\u0430\u043d\u043d\u044b\u0435 \u0438\u0437 \u0431\u0430\u0437\u044b.':'\u041f\u0435\u0440\u0441\u043e\u043d\u0430\u0436 \u0443\u0436\u0435 \u0445\u0440\u0430\u043d\u0438\u0442\u0441\u044f \u0432 \u0431\u0430\u0437\u0435.');
+        return;
+      }
       const current=await adapter.edit(selected),record=parse(current.raw)||state;
-      if(name==='archive-compact'){
-        if(record.pending)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u0435 \u0441\u0438\u043d\u0445\u0440\u043e\u043d\u0438\u0437\u0430\u0446\u0438\u044e.');
-        if(!parse(current.raw))throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0437\u0430\u043f\u0438\u0441\u044c \u0432 \u0430\u043a\u0442\u0443\u0430\u043b\u044c\u043d\u043e\u043c \u0444\u043e\u0440\u043c\u0430\u0442\u0435 \u043c\u0435\u043d\u0435\u0434\u0436\u0435\u0440\u0430.');
-        if(!current.pointer)await adapter.write(selected,current.raw,current.raw,message,true);
-        await showArchive();status.textContent='\u0421\u043b\u0443\u0436\u0435\u0431\u043d\u044b\u0439 \u043f\u043e\u0441\u0442 \u0441\u0432\u044f\u0437\u0430\u043d \u0441 \u0432\u0435\u0440\u0441\u0438\u0435\u0439 \u0431\u0430\u0437\u044b.';return;
+      if(name==='archive-publish'){
+        if(!current.primary)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043c\u0438\u0433\u0440\u0438\u0440\u0443\u0439\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430 \u0432 \u0411\u0414.');
+        await refreshCard(adapter,selected,current.raw,record,message);
+        status.textContent='\u0422\u0440\u0435\u0442\u0438\u0439 \u043f\u043e\u0441\u0442 \u0441\u0444\u043e\u0440\u043c\u0438\u0440\u043e\u0432\u0430\u043d \u0438 \u043e\u043f\u0443\u0431\u043b\u0438\u043a\u043e\u0432\u0430\u043d \u0438\u0437 \u0431\u0430\u0437\u044b.';
+        return;
       }
       let result;
       if(name==='archive-current')result=await archiveCaptureCurrent(adapter,selected,record);
@@ -1666,7 +1780,7 @@ function akatsukiNetwork() {
       }
       if(name==='load') {
         const id=val('character');if(!id)throw Error('\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430.');
-        const e=await adapter.edit(id),loaded=parse(e.raw)||migrate(records.find(p=>p.id===id).content,e.raw);validate(loaded);selected=id;raw=e.raw;state=loaded;levelLoaded=false;specializationCatalog.techniques=[];specializationCatalog.loaded=false;render();if(state.topicId&&!state.pending)await resolveTopic();message('\u0414\u0430\u043d\u043d\u044b\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u044b. \u0412\u0435\u0440\u0441\u0438\u044f '+state.revision);return;
+        const e=await adapter.edit(id),loaded=parse(e.raw)||migrate(records.find(p=>p.id===id).content,e.raw);validate(loaded);selected=id;raw=e.raw;state=loaded;databaseRecord=!!e.primary;levelLoaded=false;specializationCatalog.techniques=[];specializationCatalog.loaded=false;render();if(e.primary)levelLoaded=!!state.topicId;else if(state.topicId&&!state.pending)await resolveTopic();message('\u0414\u0430\u043d\u043d\u044b\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u044b'+(e.primary?' \u0438\u0437 \u0431\u0430\u0437\u044b':'')+'. \u0412\u0435\u0440\u0441\u0438\u044f '+state.revision);return;
       }
       if(!state)throw Error('\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430.');
       if(name==='refresh-card'){if(q('#akcm-refreshElements')?.checked){const result=await updateElements(adapter,selected,currentAdmin(),message);raw=result.raw;state=result.state;render();message('\u0421\u0442\u0438\u0445\u0438\u0438 \u0438 \u0442\u0440\u0435\u0442\u0438\u0439 \u043f\u043e\u0441\u0442 \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u044b.');}else{await refreshCard(adapter,selected,raw,state,message);message('\u041e\u0444\u043e\u0440\u043c\u043b\u0435\u043d\u0438\u0435 \u0442\u0440\u0435\u0442\u044c\u0435\u0433\u043e \u043f\u043e\u0441\u0442\u0430 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e. \u0414\u0430\u043d\u043d\u044b\u0435 \u0438 \u0432\u0435\u0440\u0441\u0438\u044f \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u044b.');}return;}
@@ -1796,7 +1910,7 @@ function akatsukiNetwork() {
   .akcm-card.akcm-card.akcm-card .akcm-specialization-items a{color:var(--accent)!important}
   :where(.custom_tag_shopcard,.shopcard,.shop-card) :is(.quote-box,.spoiler-box)>:first-child{font-family:var(--font-g,"Nunito Sans",Arial,sans-serif)!important;font-style:normal!important;font-weight:600!important;letter-spacing:normal!important;text-transform:none!important}
 `;
-  return {serviceCursor,serviceReceipt,readElements,sourceElements,updateElements,playerId,serviceRequest,serviceRegistry,serviceCharacter,serviceExisting,servicePreview,serviceDebit,RANKS,SLOT_PRICES,topicIdFromLink,fresh,totals,validate,parse,serialize,transition,transitionBatch,patchSecond,readAge,patchAge,firstPostDesign,artifactTitle,livingRate,purchaseReceipt,artifactLink,normalizeItemLink,card,forumAdapter,readLevel,activePersonalTopics,sourceLevel,bulkExperience,commit,refreshCard,synchronize,migrate,boot,panel,CSS};
+  return {archiveAdapter,serviceCursor,serviceReceipt,readElements,sourceElements,updateElements,playerId,serviceRequest,serviceRegistry,serviceCharacter,serviceExisting,servicePreview,serviceDebit,RANKS,SLOT_PRICES,topicIdFromLink,fresh,totals,validate,parse,serialize,transition,transitionBatch,patchSecond,readAge,patchAge,firstPostDesign,artifactTitle,livingRate,purchaseReceipt,artifactLink,normalizeItemLink,card,forumAdapter,readLevel,activePersonalTopics,sourceLevel,bulkExperience,commit,refreshCard,synchronize,migrate,boot,panel,CSS};
 });
 
 
