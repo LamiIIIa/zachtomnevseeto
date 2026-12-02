@@ -1,4 +1,4 @@
-// character-manager ver 99
+// character-manager ver 100
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -962,8 +962,17 @@ function akatsukiNetwork() {
     }).join('');
     return (balanceLedgers+chapters.map(entry=>{
       const heading=entry.kind==='inventory'?(entry.initial?'\u041d\u0430\u0447\u0430\u043b\u044c\u043d\u044b\u0439 \u0438\u043d\u0432\u0435\u043d\u0442\u0430\u0440\u044c':'\u0414\u0432\u0438\u0436\u0435\u043d\u0438\u0435 \u0438\u043d\u0432\u0435\u043d\u0442\u0430\u0440\u044f'):entry.initial?'\u041f\u0435\u0440\u0432\u0430\u044f \u0437\u0430\u043f\u0438\u0441\u044c \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430':titles[entry.source];
-      const rows=entry.kind==='inventory'?entry.items.map(itemChange):entry.changes.map(techChange);
-      return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+(rows.length?'<ul>'+rows.join('')+'</ul>':'<p>\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0439 \u043c\u0435\u0436\u0434\u0443 \u0437\u0430\u043f\u0438\u0441\u044f\u043c\u0438 \u043d\u0435\u0442.</p>')+'</article>';
+      const priority=entry.kind==='technical'?[
+        ...entry.changes.filter(change=>change.section==='level'),
+        ...entry.changes.filter(change=>change.section==='skill')
+      ]:[];
+      const other=entry.kind==='inventory'?entry.items.map(itemChange):
+        entry.changes.filter(change=>change.section!=='level'&&change.section!=='skill').map(techChange);
+      const collapse=priority.length+other.length>3&&other.length>0;
+      const list=rows=>rows.length?'<ul>'+rows.join('')+'</ul>':'';
+      const rows=list([...priority.map(techChange),...(collapse?[]:other)]);
+      const details=collapse?'<details><summary>\u041f\u043e\u0434\u0440\u043e\u0431\u043d\u043e\u0441\u0442\u0438 \u00b7 '+other.length+'</summary>'+list(other)+'</details>':'';
+      return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+rows+details+'</article>';
     }).join(''))||'<p>\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0439 \u043f\u043e\u0441\u043b\u0435 \u0438\u0441\u0445\u043e\u0434\u043d\u043e\u0439 \u0437\u0430\u043f\u0438\u0441\u0438 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442.</p>';
   }
   function readElements(raw) {

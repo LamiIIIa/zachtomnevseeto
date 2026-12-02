@@ -961,8 +961,17 @@ function akatsukiNetwork() {
     }).join('');
     return (balanceLedgers+chapters.map(entry=>{
       const heading=entry.kind==='inventory'?(entry.initial?'Начальный инвентарь':'Движение инвентаря'):entry.initial?'Первая запись личного дела':titles[entry.source];
-      const rows=entry.kind==='inventory'?entry.items.map(itemChange):entry.changes.map(techChange);
-      return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+(rows.length?'<ul>'+rows.join('')+'</ul>':'<p>Изменений между записями нет.</p>')+'</article>';
+      const priority=entry.kind==='technical'?[
+        ...entry.changes.filter(change=>change.section==='level'),
+        ...entry.changes.filter(change=>change.section==='skill')
+      ]:[];
+      const other=entry.kind==='inventory'?entry.items.map(itemChange):
+        entry.changes.filter(change=>change.section!=='level'&&change.section!=='skill').map(techChange);
+      const collapse=priority.length+other.length>3&&other.length>0;
+      const list=rows=>rows.length?'<ul>'+rows.join('')+'</ul>':'';
+      const rows=list([...priority.map(techChange),...(collapse?[]:other)]);
+      const details=collapse?'<details><summary>Подробности · '+other.length+'</summary>'+list(other)+'</details>':'';
+      return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+rows+details+'</article>';
     }).join(''))||'<p>Изменений после исходной записи пока нет.</p>';
   }
   function readElements(raw) {
