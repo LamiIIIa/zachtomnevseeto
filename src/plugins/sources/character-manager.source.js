@@ -930,9 +930,9 @@ function akatsukiNetwork() {
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',value)),byte=>byte.toString(16).padStart(2,'0')).join('');
   }
   function archiveTimeline(data) {
-    const technical=data.technical.map(entry=>({...entry,kind:'technical'}));
+    const technical=data.technical.filter(entry=>!entry.initial&&entry.changes.length).map(entry=>({...entry,kind:'technical'}));
     const movements=new Map();
-    for(const item of data.inventory){
+    for(const item of data.inventory.filter(item=>!item.initial)){
       const key=item.date+':'+item.revision;
       if(!movements.has(key))movements.set(key,{date:item.date,initial:item.initial,kind:'inventory',items:[]});
       movements.get(key).items.push(item);
@@ -963,7 +963,7 @@ function akatsukiNetwork() {
       const heading=entry.kind==='inventory'?(entry.initial?'Начальный инвентарь':'Движение инвентаря'):entry.initial?'Первая запись личного дела':titles[entry.source];
       const rows=entry.kind==='inventory'?entry.items.map(itemChange):entry.changes.map(techChange);
       return '<article><header><time datetime="'+esc(entry.date)+'">'+esc(date(entry.date))+'</time><h4>'+esc(heading)+'</h4></header>'+(rows.length?'<ul>'+rows.join('')+'</ul>':'<p>Изменений между записями нет.</p>')+'</article>';
-    }).join(''))||'<p>Хроника пока пуста.</p>';
+    }).join(''))||'<p>Изменений после исходной записи пока нет.</p>';
   }
   function readElements(raw) {
     const text=decodeNumericEntities(String(raw||''))
@@ -1503,7 +1503,7 @@ function akatsukiNetwork() {
     function toggleArtifact(box){const category=box.querySelector('[data-key="category"]');if(!category)return;const artifact=/артефакт/i.test(category.value);box.querySelectorAll('[data-key]').forEach(input=>{if(input.dataset.key==='customCategory')return;input.closest('label').hidden=artifact&&!['url','category'].includes(input.dataset.key);});const load=box.querySelector('[data-load-artifact]');if(load){load.hidden=!artifact;box.querySelector('.akcm-entry').insertBefore(load,box.querySelector('[data-save-row]'));}toggleCustomCategory(box);}
     function render() {
       const disabled=state.pending?'disabled':'';
-      const archive=adapter.archiveEnabled?'</fieldset>'+'<section class="akcm-archive"><header><h3>Хроника шиноби</h3></header><div class="akcm-toolbar"><button type="button" data-action="archive-read">Показать хронику</button><button type="button" data-action="archive-current">Снять техническую часть</button><button type="button" data-action="archive-migrate" '+(state.pending?'disabled':'')+'>Мигрировать в БД</button><button type="button" data-action="archive-publish" '+(state.pending||!state.topicId?'disabled':'')+'>Опубликовать третий пост из БД</button></div><details><summary>Добавить прошлую версию</summary>'+field('archive-date','Дата и время старой версии','','datetime-local')+area('archive-raw','BBCode второго поста')+'<button type="button" data-action="archive-import">Добавить в хронику</button></details><p id="akcm-archive-status" aria-live="polite"></p><div id="akcm-archive-timeline" class="akcm-archive-timeline"></div></section>'+'<fieldset '+disabled+'>':'';
+      const archive=adapter.archiveEnabled?'</fieldset>'+'<details class="akcm-archive"><summary>Хроника шиноби</summary><div class="akcm-toolbar"><button type="button" data-action="archive-read">Показать хронику</button><button type="button" data-action="archive-current">Снять техническую часть</button><button type="button" data-action="archive-migrate" '+(state.pending?'disabled':'')+'>Мигрировать в БД</button><button type="button" data-action="archive-publish" '+(state.pending||!state.topicId?'disabled':'')+'>Опубликовать третий пост из БД</button></div><details><summary>Добавить прошлую версию</summary>'+field('archive-date','Дата и время старой версии','','datetime-local')+area('archive-raw','BBCode второго поста')+'<button type="button" data-action="archive-import">Добавить в хронику</button></details><p id="akcm-archive-status" aria-live="polite"></p><div id="akcm-archive-timeline" class="akcm-archive-timeline"></div></details>'+'<fieldset '+disabled+'>':'';
       const t=totals(state);draftOp=null;operationQueue=[];lists=Object.fromEntries(Object.keys(columns).map(k=>[k,clone(state[k])]));historyEdits=[];purchase=null;jobs=clone(jobsOf(state));
       q('#akcm-editor').innerHTML='<div class="akcm-metrics"><div><small>ОПЫТ</small><strong>'+fmt(t.xp)+'</strong></div><div><small>КОШЕЛЁК · РЁ</small><strong>'+fmt(t.money)+'</strong></div></div>'+(state.pending?'<p class="error">Операция записана. Требуется завершить обновление личного дела.</p><button type="button" data-action="sync">Повторить синхронизацию</button>':'')+
         '<fieldset '+disabled+'><section><h3>Техническая информация</h3><div class="akcm-grid">'+field('name','Имя',state.name)+field('currentPlayerId','Текущий игрок (ID профиля)',state.currentPlayerId||'','number')+field('topicUrl','Ссылка на тему личного дела (необязательно)',state.topicId?forumBase+'/viewtopic.php?id='+state.topicId:'','url')+'</div><details><summary>ID постов личного дела</summary><div class="akcm-grid">'+field('post2','ID поста 2 (определяется автоматически)',state.post2)+field('post3','ID поста 3 (определяется автоматически)',state.post3)+'</div></details>'+area('details','Публичные сведения',state.details)+specializationEditor()+'<section><h3>Стихии</h3><p>'+esc((state.elements||[]).join(', ')||'Не указаны')+'</p><label><input type="checkbox" id="akcm-refreshElements"> Обновить стихии из второго поста ЛД при применении</label></section>'+area('privateNotes','Заметки только для администрации',state.privateNotes)+'</section>'+adminHistoryView(state)+archive+
