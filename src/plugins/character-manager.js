@@ -1,4 +1,4 @@
-// character-manager ver 100
+// character-manager ver 101
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -441,7 +441,14 @@ function akatsukiNetwork() {
     const items=rows.map(m=>{const quantity=number(m[1]),price=number(m[4]),sum=number(m[6]);if(!quantity||quantity!==number(m[5])||quantity*price!==sum)throw Error('\u041e\u0448\u0438\u0431\u043a\u0430 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u0430 \u0438\u043b\u0438 \u0441\u0443\u043c\u043c\u044b: '+plain(m[3]));const measure=shopItemMeasure(m[3],quantity);return {name:shopItemName(m[3]),url:cleanUrl(m[2]),quantity,price,sum,inventoryQuantity:measure.quantity,inventoryUnit:measure.unit};});
     const total=plain(raw).match(/(?:^|\n)\s*\u0418\u0442\u043e\u0433\u043e:\s*([\d\s\u00a0]+)\s*\u0440[\u0451\u0435]/i);
     if(!total)throw Error('\u0412 \u0447\u0435\u043a\u0435 \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0441\u0442\u0440\u043e\u043a\u0430 \u00ab\u0418\u0442\u043e\u0433\u043e\u00bb.');
-    const amount=number(total[1]);if(amount>items.reduce((a,i)=>a+i.sum,0))throw Error('\u0418\u0442\u043e\u0433 \u0447\u0435\u043a\u0430 \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0435\u0442 \u0441\u0443\u043c\u043c\u0443 \u043f\u043e\u0437\u0438\u0446\u0438\u0439.');
+    const amount=number(total[1]),subtotal=items.reduce((a,i)=>a+i.sum,0);
+    const receiptText=plain(raw);
+    const tax=receiptText.match(/^\s*\u041d\u0430\u043b\u043e\u0433 \u043d\u0430 \u043f\u0440\u043e\u0434\u0430\u0436\u0443:\s*(\d+)%\s*\(\+([\d \u00a0]+)\s*\u0440[\u0451\u0435]\)\s*$/im);
+    if(tax){
+      const discount=receiptText.match(/^\s*\u0421\u043a\u0438\u0434\u043a\u0430 \u0437\u0430 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e:\s*(\d+)%\s*\([\u2212-]([\d \u00a0]+)\s*\u0440[\u0451\u0435]\)\s*$/im);
+      const discountAmount=discount?number(discount[2]):0,taxPercent=number(tax[1]),taxAmount=number(tax[2]);
+      if(taxPercent<5||taxPercent>10||discountAmount>subtotal||taxAmount>Math.ceil((subtotal-discountAmount)*taxPercent/100)||amount!==subtotal-discountAmount+taxAmount)throw Error('\u041d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043d\u0430\u043b\u043e\u0433 \u0438\u043b\u0438 \u0438\u0442\u043e\u0433 \u0447\u0435\u043a\u0430.');
+    }else if(amount>subtotal)throw Error('\u0418\u0442\u043e\u0433 \u0447\u0435\u043a\u0430 \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0435\u0442 \u0441\u0443\u043c\u043c\u0443 \u043f\u043e\u0437\u0438\u0446\u0438\u0439.');
     return {items,amount};
   }
   const shopItemName=name=>String(name).replace(/\s*\([^)]*\d[^)]*\)/g,'').replace(/\s+/g,' ').trim();
@@ -1415,6 +1422,7 @@ function akatsukiNetwork() {
       if(/^\u043a\u043d\u0438\u0433\u0438 \u0438 \u043e\u0431\u0443\u0447\u0435\u043d\u0438\u0435$/i.test(section))return inventoryCategory('\u041a\u043d\u0438\u0433\u0438 \u0438 \u043e\u0431\u0443\u0447\u0435\u043d\u0438\u0435',name);
       if(/^\u043e\u0431\u0443\u0447\u0435\u043d\u0438\u0435$/i.test(section))return '\u041e\u0431\u0443\u0447\u0435\u043d\u0438\u0435';
       if(/^\u043a\u043d\u0438\u0433\u0438$/i.test(section))return '\u041a\u043d\u0438\u0433\u0438';
+      if(/\u043a\u043d\u0438\u0433\S*\s+\u0431\u0438\u043d\u0433\u043e/.test(text))return '\u041a\u043d\u0438\u0433\u0438';
       if(topicId===83||/\u043c\u0435\u0434\u0438\u0446\u0438\u043d|\u043f\u0440\u0435\u043f\u0430\u0440\u0430\u0442|\u043b\u0435\u043a\u0430\u0440|\u0430\u043d\u0442\u0438\u0434\u043e\u0442|\u043f\u0440\u043e\u0442\u0438\u0432\u043e\u044f\u0434/.test(text))return '\u041c\u0435\u0434\u0438\u0446\u0438\u043d\u0441\u043a\u0438\u0439 \u043d\u0430\u0431\u043e\u0440';
       if(topicId===81||/\u043a\u0443\u043a\u043b|\u043c\u0430\u0440\u0438\u043e\u043d\u0435\u0442/.test(text))return '\u041a\u0443\u043a\u043b\u044b';
       if(/\u0430\u0440\u0442\u0435\u0444\u0430\u043a\u0442|\u043e\u0441\u043e\u0431\u0435\u043d\u043d/.test(text))return '\u0410\u0440\u0442\u0435\u0444\u0430\u043a\u0442\u044b';
@@ -1429,26 +1437,41 @@ function akatsukiNetwork() {
       const result=[],content=post.content,postUrl=forumBase+'/viewtopic.php?id='+source.id+'#p'+post.id;
       for(const box of content.querySelectorAll('.spoiler-box')){
         const heading=box.querySelector(':scope > div:first-child,.spoiler-title');
-        const section=plain(heading?.textContent).replace(/^\u0441\u0442\u0430\u043d\u0434\u0430\u0440\u0442\u043d(?:\u044b\u0439|\u0430\u044f|\u043e\u0435|\u044b\u0435)\s+/i,'');
-        if(!section||/\u0448\u0430\u0431\u043b\u043e\u043d|\u043f\u0440\u0438\u043c\u0435\u0440|\u043e\u0431\u0440\u0430\u0437\u0435\u0446|\u043a\u043e\u0434 \u0434\u043b\u044f \u0432\u0441\u0442\u0430\u0432\u043a\u0438|\u043e\u0444\u043e\u0440\u043c\u043b\u0435\u043d\u0438\u0435/i.test(section))continue;
+        const section=plain(heading?.textContent).replace(/^\u0441\u0442\u0430\u043d\u0434\u0430\u0440\u0442\u043d(?:\u044b\u0439|\u0430\u044f|\u043e\u0435|\u044b\u0435)\s+/i,'').replace(/^[\u2726\u25c6\u25c8]+\s*/,'');
+        if(!section||/\u0448\u0430\u0431\u043b\u043e\u043d|\u043f\u0440\u0438\u043c\u0435\u0440|\u043e\u0431\u0440\u0430\u0437\u0435\u0446|\u043a\u043e\u0434 \u0434\u043b\u044f \u0432\u0441\u0442\u0430\u0432\u043a\u0438|\u043e\u0444\u043e\u0440\u043c\u043b\u0435\u043d\u0438\u0435|\u043d\u0430\u0432\u0438\u0433\u0430\u0446\u0438\u044f|\u0441\u043e\u0434\u0435\u0440\u0436\u0430\u043d\u0438\u0435/i.test(section))continue;
         for(const table of box.querySelectorAll('table')){
+          if(table.closest('.spoiler-box')!==box)continue;
           if(!table.rows||table.rows.length<2)continue;
           const headers=Array.from(table.rows[0].cells,cell=>plain(cell.textContent));
           let nameIndex=headers.findIndex(header=>/^\u043d\u0430\u0437\u0432\u0430\u043d/i.test(header));
           const priceIndex=headers.findIndex(header=>/\u0441\u0442\u043e\u0438\u043c/i.test(header));
           const puppetTemplate=source.id===81&&/\u043c\u0430\u0440\u0438\u043e\u043d\u0435\u0442/i.test(section)&&headers.some(header=>/^\u0440\u0430\u043d\u0433$/i.test(header));
-          if((nameIndex<0&&!puppetTemplate)||priceIndex<0)continue;
+          if((nameIndex<0&&!puppetTemplate)||(priceIndex<0&&source.id!==82))continue;
           if(nameIndex<0)nameIndex=headers.findIndex(header=>/^\u0440\u0430\u043d\u0433$/i.test(header));
           const typeIndex=headers.findIndex(header=>/^\u0442\u0438\u043f$/i.test(header)),descriptionIndex=headers.findIndex(header=>/^\u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435$/i.test(header));
           Array.from(table.rows).slice(1).forEach((row,index)=>{
             if(!row.cells[nameIndex])return;
             const name=puppetTemplate?'\u0421\u0442\u0430\u043d\u0434\u0430\u0440\u0442\u043d\u0430\u044f \u043c\u0430\u0440\u0438\u043e\u043d\u0435\u0442\u043a\u0430 '+plain(row.cells[nameIndex].textContent)+'-\u0440\u0430\u043d\u0433\u0430':plain(row.cells[nameIndex].textContent);
             if(!name||name==='-')return;
+            const activityIndex=headers.findIndex(header=>/^\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0441\u0442\u044c$/i.test(header));
+            if(activityIndex>=0&&/^\u043d\u0435\u0442$/i.test(plain(row.cells[activityIndex]?.textContent)))return;
             const type=typeIndex>=0&&row.cells[typeIndex]?plain(row.cells[typeIndex].textContent):'';
             const note=descriptionIndex>=0&&row.cells[descriptionIndex]?plain(row.cells[descriptionIndex].textContent):'';
             const link=row.cells[nameIndex].querySelector('a[href]');
             result.push({id:'shop-'+source.id+'-'+post.id+'-'+index+'-'+result.length,name,category:shopInventoryCategory(section,type,source.id,name),shopCategory:section,type,note,url:link?new URL(link.getAttribute('href'),postUrl).href:postUrl});
           });
+        }
+      }
+      if(source.id===82){
+        for(const table of content.querySelectorAll('table')){
+          const title=plain(table.previousElementSibling?.textContent);
+          if(!/^(?:\u0430\u0440\u0442\u0435\u0444\u0430\u043a\u0442\u043d(?:\u043e\u0435|\u0430\u044f|\u044b\u0439|\u044b\u0435)\s|\u0430\u0440\u0442\u0435\u0444\u0430\u043a\u0442\u044b$)/i.test(title))continue;
+          for(const link of table.querySelectorAll('a[href]')){
+            const url=new URL(link.getAttribute('href'),postUrl),name=plain(link.textContent);
+            if(!name||url.origin!==new URL(postUrl).origin||url.pathname!=='/viewtopic.php'||!/^#p\d+$/.test(url.hash))continue;
+            const type=plain(link.closest('tr')?.cells[0]?.textContent);
+            result.push({id:'artifact-'+url.hash.slice(2),name,category:'\u0410\u0440\u0442\u0435\u0444\u0430\u043a\u0442\u044b',shopCategory:title,type,note:'',url:url.href});
+          }
         }
       }
       return result;
@@ -1464,7 +1487,7 @@ function akatsukiNetwork() {
     async function loadShopCatalog(){
       if(shopCatalog.loaded)return shopCatalog.items;if(shopCatalog.promise)return shopCatalog.promise;
       const status=q('#akcm-shopStatus');if(status)status.textContent='\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043a\u0430\u0442\u0430\u043b\u043e\u0433\u0430 \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u0430\u2026';
-      shopCatalog.promise=Promise.all([{id:82,label:'\u0412\u043e\u043e\u0440\u0443\u0436\u0435\u043d\u0438\u0435 \u0438 \u0437\u0430\u0449\u0438\u0442\u0430'},{id:83,label:'\u041f\u0440\u0435\u043f\u0430\u0440\u0430\u0442\u044b'},{id:81,label:'\u041c\u0430\u0440\u0438\u043e\u043d\u0435\u0442\u043a\u0438'}].map(async source=>(await adapter.posts(source.id)).flatMap(post=>parseShopCatalogPost(post,source)))).then(groups=>{
+      shopCatalog.promise=Promise.all([{id:82},{id:83},{id:81},{id:515}].map(async source=>(await adapter.posts(source.id)).flatMap(post=>parseShopCatalogPost(post,source)))).then(groups=>{
         const unique=new Map();groups.flat().forEach(item=>unique.set(plain(item.category+'|'+item.name+'|'+item.url).toLocaleLowerCase('ru'),item));
         shopCatalog.items=[...unique.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));shopCatalog.loaded=true;renderShopCatalog();if(status)status.textContent='\u0414\u043e\u0441\u0442\u0443\u043f\u043d\u043e \u043f\u0440\u0435\u0434\u043c\u0435\u0442\u043e\u0432: '+shopCatalog.items.length+'.';return shopCatalog.items;
       }).catch(error=>{if(status)status.textContent='\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u043c\u0430\u0433\u0430\u0437\u0438\u043d: '+error.message;throw error;}).finally(()=>{shopCatalog.promise=null;});
@@ -1473,7 +1496,7 @@ function akatsukiNetwork() {
     function addShopItem(){
       const item=shopCatalog.items.find(candidate=>candidate.id===val('shopItem'));if(!item)throw Error('\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u0440\u0435\u0434\u043c\u0435\u0442 \u0438\u0437 \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u0430.');
       const quantity=num(val('shopQuantity'),'\u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e',1),unit='\u0448\u0442.';
-      const existing=lists.inventory.find(entry=>itemKey(entry.name)===itemKey(item.name)&&String(entry.unit||'\u0448\u0442.')===unit);
+      const existing=lists.inventory.find(entry=>itemKey(entry.name)===itemKey(item.name)&&String(entry.unit||'\u0448\u0442.')===unit&&(item.category!=='\u0410\u0440\u0442\u0435\u0444\u0430\u043a\u0442\u044b'||entry.url===item.url));
       if(existing){existing.quantity=num(existing.quantity+quantity,'\u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u043f\u0440\u0435\u0434\u043c\u0435\u0442\u0430');existing.category=item.category;existing.note=item.note||existing.note||'';existing.url=item.url||existing.url||'';}
       else lists.inventory.push({name:item.name,quantity,unit,category:item.category,note:item.note||'',url:item.url||''});
       drawList('inventory');q('#akcm-shopQuantity').value=1;message('\u0414\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u043e \u0438\u0437 \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u0430: '+item.name+' \u00b7 '+item.category+'.');draftOp=null;
@@ -1586,8 +1609,8 @@ function akatsukiNetwork() {
         const topic=u.searchParams.get('id');if(!topic)throw Error('\u0412 \u0441\u0441\u044b\u043b\u043a\u0435 \u0442\u043e\u0432\u0430\u0440\u0430 \u043d\u0435\u0442 ID \u0442\u0435\u043c\u044b.');
         if(!cache.has(topic))cache.set(topic,await adapter.posts(topic));
         const posts=cache.get(topic),post=posts.find(p=>p.id===u.hash.replace('#p',''));if(!post)throw Error('\u041d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d \u043c\u0430\u0441\u0442\u0435\u0440-\u043f\u043e\u0441\u0442 \u0442\u043e\u0432\u0430\u0440\u0430 '+plain(item.name));
-        const cells=[...post.content.querySelectorAll('tr')];let category='';
-        for(const row of cells){const values=[...row.querySelectorAll('td')];if(!values.some(c=>itemKey(c.textContent)===itemKey(item.name)))continue;const heads=[...row.closest('table').querySelectorAll('tr:first-child th,tr:first-child td')].map(c=>c.textContent.trim().toLowerCase());const index=heads.indexOf('\u0442\u0438\u043f');if(index>=0)category=values[index]?.textContent.trim()||'';}
+        const cells=[...post.content.querySelectorAll('tr')];let category=/^\u043a\u043d\u0438\u0433\u0430\s+\u0431\u0438\u043d\u0433\u043e(?:\s|$)/i.test(plain(item.name))?'\u041a\u043d\u0438\u0433\u0438':'';
+        if(!category)for(const row of cells){const values=[...row.querySelectorAll('td')];if(!values.some(c=>itemKey(c.textContent)===itemKey(item.name)))continue;const heads=[...row.closest('table').querySelectorAll('tr:first-child th,tr:first-child td')].map(c=>c.textContent.trim().toLowerCase());const index=heads.indexOf('\u0442\u0438\u043f');if(index>=0)category=values[index]?.textContent.trim()||'';}
         if(!category){category='\u041d\u0430\u0431\u043e\u0440 \u0448\u0438\u043d\u043e\u0431\u0438';fallback.push(plain(item.name));}
         const incomingQuantity=item.inventoryQuantity||item.quantity,incomingUnit=item.inventoryUnit||'\u0448\u0442.';const existing=next.find(i=>itemKey(i.name)===itemKey(item.name)&&String(i.unit||'\u0448\u0442.')===incomingUnit);if(existing)existing.quantity+=incomingQuantity;else next.push({name:item.name,quantity:incomingQuantity,category,unit:incomingUnit,note:'',url:/\u0430\u0440\u0442\u0435\u0444\u0430\u043a\u0442/i.test(category)?item.url:''});
       }

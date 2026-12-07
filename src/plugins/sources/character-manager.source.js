@@ -440,7 +440,14 @@ function akatsukiNetwork() {
     const items=rows.map(m=>{const quantity=number(m[1]),price=number(m[4]),sum=number(m[6]);if(!quantity||quantity!==number(m[5])||quantity*price!==sum)throw Error('Ошибка количества или суммы: '+plain(m[3]));const measure=shopItemMeasure(m[3],quantity);return {name:shopItemName(m[3]),url:cleanUrl(m[2]),quantity,price,sum,inventoryQuantity:measure.quantity,inventoryUnit:measure.unit};});
     const total=plain(raw).match(/(?:^|\n)\s*Итого:\s*([\d\s ]+)\s*р[ёе]/i);
     if(!total)throw Error('В чеке отсутствует строка «Итого».');
-    const amount=number(total[1]);if(amount>items.reduce((a,i)=>a+i.sum,0))throw Error('Итог чека превышает сумму позиций.');
+    const amount=number(total[1]),subtotal=items.reduce((a,i)=>a+i.sum,0);
+    const receiptText=plain(raw);
+    const tax=receiptText.match(/^\s*Налог на продажу:\s*(\d+)%\s*\(\+([\d \u00a0]+)\s*р[ёе]\)\s*$/im);
+    if(tax){
+      const discount=receiptText.match(/^\s*Скидка за количество:\s*(\d+)%\s*\([−-]([\d \u00a0]+)\s*р[ёе]\)\s*$/im);
+      const discountAmount=discount?number(discount[2]):0,taxPercent=number(tax[1]),taxAmount=number(tax[2]);
+      if(taxPercent<5||taxPercent>10||discountAmount>subtotal||taxAmount>Math.ceil((subtotal-discountAmount)*taxPercent/100)||amount!==subtotal-discountAmount+taxAmount)throw Error('Неверный налог или итог чека.');
+    }else if(amount>subtotal)throw Error('Итог чека превышает сумму позиций.');
     return {items,amount};
   }
   const shopItemName=name=>String(name).replace(/\s*\([^)]*\d[^)]*\)/g,'').replace(/\s+/g,' ').trim();
@@ -1414,6 +1421,7 @@ function akatsukiNetwork() {
       if(/^книги и обучение$/i.test(section))return inventoryCategory('Книги и обучение',name);
       if(/^обучение$/i.test(section))return 'Обучение';
       if(/^книги$/i.test(section))return 'Книги';
+      if(/книг\S*\s+бинго/.test(text))return 'Книги';
       if(topicId===83||/медицин|препарат|лекар|антидот|противояд/.test(text))return 'Медицинский набор';
       if(topicId===81||/кукл|марионет/.test(text))return 'Куклы';
       if(/артефакт|особенн/.test(text))return 'Артефакты';
@@ -1428,26 +1436,41 @@ function akatsukiNetwork() {
       const result=[],content=post.content,postUrl=forumBase+'/viewtopic.php?id='+source.id+'#p'+post.id;
       for(const box of content.querySelectorAll('.spoiler-box')){
         const heading=box.querySelector(':scope > div:first-child,.spoiler-title');
-        const section=plain(heading?.textContent).replace(/^стандартн(?:ый|ая|ое|ые)\s+/i,'');
-        if(!section||/шаблон|пример|образец|код для вставки|оформление/i.test(section))continue;
+        const section=plain(heading?.textContent).replace(/^стандартн(?:ый|ая|ое|ые)\s+/i,'').replace(/^[✦◆◈]+\s*/,'');
+        if(!section||/шаблон|пример|образец|код для вставки|оформление|навигация|содержание/i.test(section))continue;
         for(const table of box.querySelectorAll('table')){
+          if(table.closest('.spoiler-box')!==box)continue;
           if(!table.rows||table.rows.length<2)continue;
           const headers=Array.from(table.rows[0].cells,cell=>plain(cell.textContent));
           let nameIndex=headers.findIndex(header=>/^назван/i.test(header));
           const priceIndex=headers.findIndex(header=>/стоим/i.test(header));
           const puppetTemplate=source.id===81&&/марионет/i.test(section)&&headers.some(header=>/^ранг$/i.test(header));
-          if((nameIndex<0&&!puppetTemplate)||priceIndex<0)continue;
+          if((nameIndex<0&&!puppetTemplate)||(priceIndex<0&&source.id!==82))continue;
           if(nameIndex<0)nameIndex=headers.findIndex(header=>/^ранг$/i.test(header));
           const typeIndex=headers.findIndex(header=>/^тип$/i.test(header)),descriptionIndex=headers.findIndex(header=>/^описание$/i.test(header));
           Array.from(table.rows).slice(1).forEach((row,index)=>{
             if(!row.cells[nameIndex])return;
             const name=puppetTemplate?'Стандартная марионетка '+plain(row.cells[nameIndex].textContent)+'-ранга':plain(row.cells[nameIndex].textContent);
             if(!name||name==='-')return;
+            const activityIndex=headers.findIndex(header=>/^активность$/i.test(header));
+            if(activityIndex>=0&&/^нет$/i.test(plain(row.cells[activityIndex]?.textContent)))return;
             const type=typeIndex>=0&&row.cells[typeIndex]?plain(row.cells[typeIndex].textContent):'';
             const note=descriptionIndex>=0&&row.cells[descriptionIndex]?plain(row.cells[descriptionIndex].textContent):'';
             const link=row.cells[nameIndex].querySelector('a[href]');
             result.push({id:'shop-'+source.id+'-'+post.id+'-'+index+'-'+result.length,name,category:shopInventoryCategory(section,type,source.id,name),shopCategory:section,type,note,url:link?new URL(link.getAttribute('href'),postUrl).href:postUrl});
           });
+        }
+      }
+      if(source.id===82){
+        for(const table of content.querySelectorAll('table')){
+          const title=plain(table.previousElementSibling?.textContent);
+          if(!/^(?:артефактн(?:ое|ая|ый|ые)\s|артефакты$)/i.test(title))continue;
+          for(const link of table.querySelectorAll('a[href]')){
+            const url=new URL(link.getAttribute('href'),postUrl),name=plain(link.textContent);
+            if(!name||url.origin!==new URL(postUrl).origin||url.pathname!=='/viewtopic.php'||!/^#p\d+$/.test(url.hash))continue;
+            const type=plain(link.closest('tr')?.cells[0]?.textContent);
+            result.push({id:'artifact-'+url.hash.slice(2),name,category:'Артефакты',shopCategory:title,type,note:'',url:url.href});
+          }
         }
       }
       return result;
@@ -1463,7 +1486,7 @@ function akatsukiNetwork() {
     async function loadShopCatalog(){
       if(shopCatalog.loaded)return shopCatalog.items;if(shopCatalog.promise)return shopCatalog.promise;
       const status=q('#akcm-shopStatus');if(status)status.textContent='Загрузка каталога магазина…';
-      shopCatalog.promise=Promise.all([{id:82,label:'Вооружение и защита'},{id:83,label:'Препараты'},{id:81,label:'Марионетки'}].map(async source=>(await adapter.posts(source.id)).flatMap(post=>parseShopCatalogPost(post,source)))).then(groups=>{
+      shopCatalog.promise=Promise.all([{id:82},{id:83},{id:81},{id:515}].map(async source=>(await adapter.posts(source.id)).flatMap(post=>parseShopCatalogPost(post,source)))).then(groups=>{
         const unique=new Map();groups.flat().forEach(item=>unique.set(plain(item.category+'|'+item.name+'|'+item.url).toLocaleLowerCase('ru'),item));
         shopCatalog.items=[...unique.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));shopCatalog.loaded=true;renderShopCatalog();if(status)status.textContent='Доступно предметов: '+shopCatalog.items.length+'.';return shopCatalog.items;
       }).catch(error=>{if(status)status.textContent='Не удалось загрузить магазин: '+error.message;throw error;}).finally(()=>{shopCatalog.promise=null;});
@@ -1472,7 +1495,7 @@ function akatsukiNetwork() {
     function addShopItem(){
       const item=shopCatalog.items.find(candidate=>candidate.id===val('shopItem'));if(!item)throw Error('Выберите предмет из магазина.');
       const quantity=num(val('shopQuantity'),'количество',1),unit='шт.';
-      const existing=lists.inventory.find(entry=>itemKey(entry.name)===itemKey(item.name)&&String(entry.unit||'шт.')===unit);
+      const existing=lists.inventory.find(entry=>itemKey(entry.name)===itemKey(item.name)&&String(entry.unit||'шт.')===unit&&(item.category!=='Артефакты'||entry.url===item.url));
       if(existing){existing.quantity=num(existing.quantity+quantity,'количество предмета');existing.category=item.category;existing.note=item.note||existing.note||'';existing.url=item.url||existing.url||'';}
       else lists.inventory.push({name:item.name,quantity,unit,category:item.category,note:item.note||'',url:item.url||''});
       drawList('inventory');q('#akcm-shopQuantity').value=1;message('Добавлено из магазина: '+item.name+' · '+item.category+'.');draftOp=null;
@@ -1585,8 +1608,8 @@ function akatsukiNetwork() {
         const topic=u.searchParams.get('id');if(!topic)throw Error('В ссылке товара нет ID темы.');
         if(!cache.has(topic))cache.set(topic,await adapter.posts(topic));
         const posts=cache.get(topic),post=posts.find(p=>p.id===u.hash.replace('#p',''));if(!post)throw Error('Не найден мастер-пост товара '+plain(item.name));
-        const cells=[...post.content.querySelectorAll('tr')];let category='';
-        for(const row of cells){const values=[...row.querySelectorAll('td')];if(!values.some(c=>itemKey(c.textContent)===itemKey(item.name)))continue;const heads=[...row.closest('table').querySelectorAll('tr:first-child th,tr:first-child td')].map(c=>c.textContent.trim().toLowerCase());const index=heads.indexOf('тип');if(index>=0)category=values[index]?.textContent.trim()||'';}
+        const cells=[...post.content.querySelectorAll('tr')];let category=/^книга\s+бинго(?:\s|$)/i.test(plain(item.name))?'Книги':'';
+        if(!category)for(const row of cells){const values=[...row.querySelectorAll('td')];if(!values.some(c=>itemKey(c.textContent)===itemKey(item.name)))continue;const heads=[...row.closest('table').querySelectorAll('tr:first-child th,tr:first-child td')].map(c=>c.textContent.trim().toLowerCase());const index=heads.indexOf('тип');if(index>=0)category=values[index]?.textContent.trim()||'';}
         if(!category){category='Набор шиноби';fallback.push(plain(item.name));}
         const incomingQuantity=item.inventoryQuantity||item.quantity,incomingUnit=item.inventoryUnit||'шт.';const existing=next.find(i=>itemKey(i.name)===itemKey(item.name)&&String(i.unit||'шт.')===incomingUnit);if(existing)existing.quantity+=incomingQuantity;else next.push({name:item.name,quantity:incomingQuantity,category,unit:incomingUnit,note:'',url:/артефакт/i.test(category)?item.url:''});
       }
