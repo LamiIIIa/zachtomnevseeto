@@ -4,14 +4,34 @@
   const api = 'https://akatski-forum-app.vercel.app/api/v1/post-stats';
   const nativeField = 'form[fld5]';
   const ownId = Number(window.UserID);
+  const requests = new Map();
+  const renderers = new WeakMap();
+  const scheduled = new WeakSet();
+  let tipId = 0;
   let ownSync;
+
+  function validStats(data) {
+    return !!data?.months?.[data.current] && /^\d{4}-\d{2}$/.test(data.current);
+  }
 
   async function readStats(user) {
     const response = await fetch(`${api}?user=${user}`, { credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    if (!data?.months?.[data.current] || !/^\d{4}-\d{2}$/.test(data.current)) throw new Error('Некорректная статистика профиля.');
+    if (!validStats(data)) throw new Error('Некорректная статистика профиля.');
     return data;
+  }
+
+  function statsFor(user) {
+    let request = requests.get(user);
+    if (!request) {
+      request = readStats(user).catch(error => {
+        if (requests.get(user) === request) requests.delete(user);
+        throw error;
+      });
+      requests.set(user, request);
+    }
+    return request.then(stats => requests.get(user) === request ? stats : statsFor(user));
   }
 
   async function readOwnForm(url) {
@@ -72,27 +92,50 @@
     return ownSync;
   }
 
-  window.AkatsukiPostProfile = { syncOwn: () => syncOwn() };
+  function refreshOwn(stats) {
+    if (!validStats(stats) || !Number.isSafeInteger(ownId) || ownId < 2) return;
+    requests.set(ownId, Promise.resolve(stats));
+    for (const wrap of document.querySelectorAll(`.akposts-count-wrap[data-user="${ownId}"]`)) {
+      renderers.get(wrap)?.(stats);
+    }
+    syncOwn(stats);
+  }
 
-  const row = document.querySelector('#viewprofile #pa-posts strong');
-  const user = new URLSearchParams(location.search).get('id');
-  if (!row || !/^\d+$/.test(user || '') || row.querySelector('.akposts-counter')) return;
-  const count = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE && /^\s*\d+\s*$/.test(node.data));
-  if (!count) return;
+  window.AkatsukiPostProfile = { refreshOwn, syncOwn: () => syncOwn() };
+
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
   const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' });
   const dateName = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' });
   const date = value => new Date(`${value}T12:00:00Z`);
 
-  function mount(stats) {
-    if (!stats?.months?.[stats.current] || !/^\d{4}-\d{2}$/.test(stats.current)) return;
-    const period = Object.keys(stats.months).filter(key => /^\d{4}-(0[1-9]|1[0-2])$/.test(key)).sort().reverse();
-    const years = [...new Set(period.map(key => key.slice(0, 4)))];
+  function mountCounter(row, count, user, stats) {
+    const messages = count.data.trim();
+    const id = `akposts-tip-${++tipId}`;
     const wrap = document.createElement('span');
     wrap.className = 'akposts-count-wrap';
-    wrap.innerHTML = `<button type="button" class="akposts-counter" aria-haspopup="dialog" aria-describedby="akposts-tip" aria-label="Статистика постов">${count.data.trim()}/${number(stats.total)}</button>
-      <span class="akposts-tip" id="akposts-tip" role="tooltip"><span>Постов за неделю <b>${number(stats.week)}</b></span><span>Постов за месяц <b>${number(stats.months[stats.current]?.total)}</b></span></span>`;
+    wrap.dataset.user = user;
+    wrap.innerHTML = `<button type="button" class="akposts-counter" aria-haspopup="dialog" aria-describedby="${id}"></button>
+      <span class="akposts-tip" id="${id}" role="tooltip"><span>Постов за неделю <b></b></span><span>Постов за месяц <b></b></span></span>`;
+    const counter = wrap.querySelector('button');
+    const [weekCount, monthCount] = wrap.querySelectorAll('b');
+    let latest;
+    function render(value) {
+      latest = value;
+      counter.textContent = `${messages}/${number(value.total)}`;
+      counter.setAttribute('aria-label', `Сообщений ${messages}, постов ${number(value.total)}. Открыть статистику постов`);
+      weekCount.textContent = number(value.week);
+      monthCount.textContent = number(value.months[value.current]?.total);
+    }
+    renderers.set(wrap, render);
+    render(stats);
+    counter.addEventListener('click', () => showHistory(row, latest));
     row.replaceChild(wrap, count);
+  }
+
+  function showHistory(row, stats) {
+    if (document.querySelector('.akposts-history[open]')) return;
+    const period = Object.keys(stats.months).filter(key => /^\d{4}-(0[1-9]|1[0-2])$/.test(key)).sort().reverse();
+    const years = [...new Set(period.map(key => key.slice(0, 4)))];
     const dialog = document.createElement('dialog');
     dialog.className = 'akposts-history';
     dialog.setAttribute('aria-labelledby', 'akposts-title');
@@ -139,17 +182,54 @@
     });
     select.addEventListener('change', renderMonth);
     dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
-    wrap.querySelector('button').addEventListener('click', () => {
-      renderYear(stats.current.slice(0, 4));
-      dialog.showModal();
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    renderYear(stats.current.slice(0, 4));
+    dialog.showModal();
+  }
+
+  function loadCounter(row, user, ownProfile = false) {
+    if (!row || !Number.isSafeInteger(user) || user < 2 || scheduled.has(row) || row.querySelector('.akposts-counter')) return;
+    const count = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE && /^\s*\d+\s*$/.test(node.data));
+    if (!count) return;
+    scheduled.add(row);
+    statsFor(user).then(stats => {
+      if (ownProfile) syncOwn(stats);
+      if (row.isConnected && count.parentNode === row) mountCounter(row, count, user, stats);
+    }).catch(error => {
+      scheduled.delete(row);
+      row.dataset.akpostsError = error.message;
+      console.warn('[Постосчиталка] Не удалось показать статистику профиля.', error.message);
     });
   }
 
-  readStats(user).then(stats => {
-    if (Number(user) === ownId) syncOwn(stats);
-    mount(stats);
-  }).catch(error => {
-    row.dataset.akpostsError = error.message;
-    console.warn('[Постосчиталка] Не удалось показать статистику профиля.', error.message);
-  });
+  const profileRow = document.querySelector('#viewprofile #pa-posts strong');
+  const profileUser = Number(new URLSearchParams(location.search).get('id'));
+  loadCounter(profileRow, profileUser, profileUser === ownId);
+
+  const topic = document.querySelector('#pun-viewtopic [id^="topic_t"]');
+  if (!topic) return;
+  const loadAuthor = row => loadCounter(row, Number(row.closest('.post')?.dataset.userId));
+  const visible = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      visible.unobserve(entry.target);
+      loadAuthor(entry.target);
+    }
+  }, { rootMargin: '360px 0px' }) : null;
+  const watchAuthor = row => visible ? visible.observe(row) : loadAuthor(row);
+  topic.querySelectorAll('.post-author .pa-posts').forEach(watchAuthor);
+  new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        if (node.matches('.post-author .pa-posts')) watchAuthor(node);
+        node.querySelectorAll('.post-author .pa-posts').forEach(watchAuthor);
+      }
+      if (visible) for (const node of record.removedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE || node.isConnected) continue;
+        if (node.matches('.pa-posts')) visible.unobserve(node);
+        node.querySelectorAll('.pa-posts').forEach(row => visible.unobserve(row));
+      }
+    }
+  }).observe(topic, { childList: true, subtree: true });
 })();

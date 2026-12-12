@@ -2,9 +2,14 @@
 .akposts-counter { appearance: none; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
 .akposts-counter:hover { text-decoration: underline; text-underline-offset: .18em; }
 .akposts-counter:focus-visible, .akposts-history :is(button, select):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.akposts-tip { display: none; position: absolute; z-index: 20; inset: 100% auto auto 0; width: max-content; max-width: 80vw; padding: 8px 12px; border: 1px solid var(--color-sub-border, #d9c6c2); border-radius: 10px; background: var(--color-qv, #fffaf9); color: var(--color-txt1, #302626); box-shadow: 0 4px 18px #0003; font: 14px/1.6 var(--font-g, sans-serif); text-align: start; }
+.akposts-tip { display: none; position: absolute; z-index: 20; inset: 100% auto auto 0; width: max-content; max-width: 80vw; padding: 8px 12px; border: 1px solid var(--color-sub-border, #d9c6c2); border-radius: 10px; background: var(--color-qv, #fffaf9); color: var(--color-txt1, #302626); box-shadow: 0 4px 18px #0003; font: 14px/1.6 var(--font-g, sans-serif); text-align: start; pointer-events: none; }
 .akposts-tip > span { display: flex; justify-content: space-between; gap: 15px; }
 .akposts-count-wrap:is(:hover, :focus-within) .akposts-tip { display: block; }
+.pa-posts .akposts-counter { white-space: nowrap; }
+.pa-posts .akposts-tip { left: 50%; transform: translateX(-50%); }
+@media (max-width: 700px) {
+  .pa-posts .akposts-tip { right: 0; left: auto; transform: none; }
+}
 .akposts-history { width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 28px); box-sizing: border-box; padding: 0; border: 1px solid var(--color-link, #8e3031); border-radius: 16px; background: var(--color-forum, #f6f2f1); color: var(--color-txt1, #302626); font: 14px/1.5 var(--font-g, sans-serif); box-shadow: 0 24px 90px #0006; }
 .akposts-history::backdrop { background: #201619a8; }
 .akposts-history > header { display: flex; justify-content: space-between; gap: 12px; padding: 16px 20px; background: var(--color-link, #8e3031); color: var(--color-txt3, white); }

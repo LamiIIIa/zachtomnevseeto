@@ -57,7 +57,9 @@
         const response = await fetch(api, { method: 'POST', body: new URLSearchParams({ action: 'post', ...payload }), keepalive: true, signal: AbortSignal.timeout(22000) });
         if (response.ok) {
           if (pending?.since === started) { pending = null; sessionStorage.removeItem(key); }
-          if (response.status === 200 && Number(window.GroupID) === 1) window.AkatsukiPostProfile?.syncOwn();
+          if (response.status === 200) {
+            response.json().then(stats => window.AkatsukiPostProfile?.refreshOwn?.(stats)).catch(() => {});
+          }
           return;
         }
         if (response.status < 500 && response.status !== 429) return;
