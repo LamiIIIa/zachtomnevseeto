@@ -8,10 +8,7 @@
 .pa-posts .akposts-counter { white-space: nowrap; }
 .pa-posts .akposts-tip { left: 50%; transform: translateX(-50%); }
 @media (max-width: 700px) {
-  #pun-viewtopic .pa-posts .akposts-count-wrap { position: static; }
-  #pun-viewtopic .pa-posts .akposts-counter { font-size: clamp(10px, 3vw, 13px); font-variant-numeric: tabular-nums; }
-  #pun-viewtopic .pa-posts .akposts-tip { inset: calc(100% + 4px) 8px auto auto; transform: none; }
-  #pun-viewtopic .post-author:has(.akposts-count-wrap:is(:hover, :focus-within)) { z-index: 25; }
+  .pa-posts .akposts-tip { right: 0; left: auto; transform: none; }
 }
 .akposts-history { width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 28px); box-sizing: border-box; padding: 0; border: 1px solid var(--color-link, #8e3031); border-radius: 16px; background: var(--color-forum, #f6f2f1); color: var(--color-txt1, #302626); font: 14px/1.5 var(--font-g, sans-serif); box-shadow: 0 24px 90px #0006; }
 .akposts-history::backdrop { background: #201619a8; }
