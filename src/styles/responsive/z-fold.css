@@ -60,11 +60,8 @@
 
   /* Карточка автора на внешнем экране Fold не использует широкие колонки. */
   #pun-viewtopic .post-author ul {
-    --mobile-author-avatar-size: 96px;
     --mobile-author-inline-padding: 8px;
-    grid-template-columns:
-      52px 40px 34px minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 4px;
+    column-gap: 8px;
     padding-right: var(--mobile-author-inline-padding);
     padding-left: var(--mobile-author-inline-padding);
   }
@@ -94,31 +91,6 @@
     letter-spacing: 0.03em;
   }
 
-  #pun-viewtopic .pa-avatar {
-    grid-row: 2 / 4;
-    width: var(--mobile-author-avatar-size);
-    height: var(--mobile-author-avatar-size);
-  }
-
-  #pun-viewtopic .pa-avatar img {
-    width: var(--mobile-author-avatar-size) !important;
-    height: var(--mobile-author-avatar-size) !important;
-    max-width: var(--mobile-author-avatar-size) !important;
-    max-height: var(--mobile-author-avatar-size) !important;
-  }
-
-  #pun-viewtopic .pa-fld1 {
-    width: 100%;
-    max-width: 100%;
-  }
-
-  #pun-viewtopic .pa-fld1 img,
-  #pun-viewtopic .pa-fld1 .band {
-    left: 0;
-    width: 100% !important;
-    max-width: 100% !important;
-  }
-
   #pun-viewtopic .pa-fld2 {
     width: 100%;
     min-width: 0;
@@ -140,12 +112,8 @@
   }
 
   #pun-viewtopic .post-author ul {
-    --mobile-author-avatar-size: 90px;
     --mobile-author-inline-padding: 6px;
-    grid-template-columns:
-      48px 38px 32px minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 3px;
-    row-gap: 6px;
+    column-gap: 6px;
   }
 
   #pun-viewtopic .pa-author {
