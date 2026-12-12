@@ -68,9 +68,9 @@
       transparent var(--mobile-author-header-height)
     );
     display: grid;
-    grid-template-columns: var(--mobile-author-avatar-size) minmax(0, 1fr) minmax(0, 1.15fr);
-    grid-template-rows: var(--mobile-author-header-height) repeat(5, auto);
-    column-gap: 10px;
+    grid-template-columns: var(--mobile-author-avatar-size) clamp(76px, 23vw, 104px) minmax(0, 1fr);
+    grid-template-rows: var(--mobile-author-header-height) repeat(4, auto);
+    column-gap: clamp(6px, 2vw, 12px);
     row-gap: 0;
     align-items: center;
     place-items: center;
@@ -165,7 +165,7 @@
   }
 
   #pun-viewtopic .pa-avatar {
-    grid-area: 2 / 1 / 6 / 2;
+    grid-area: 2 / 1 / 5 / 2;
     align-self: start;
     width: var(--mobile-author-avatar-size);
     height: var(--mobile-author-avatar-size);
@@ -305,8 +305,9 @@
   }
 
   #pun-viewtopic .pa-posts {
-    grid-column: 3;
-    grid-row: 2;
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 6px !important;
   }
 
   #pun-viewtopic .pa-respect {
@@ -340,20 +341,16 @@
   }
 
   #pun-viewtopic .pa-fld2 {
-    grid-area: 3 / 2;
+    grid-area: 2 / 3;
     place-self: center;
     min-width: 0;
-    margin: 6px 0 0 !important;
+    margin: 10px 0 0 !important;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
     background: var(--color-link);
     border-radius: 10px;
     color: var(--color-forum);
-  }
-
-  #pun-viewtopic .post-author ul:not(:has(> .pa-fld1)) > .pa-fld2 {
-    grid-column: 2 / -1;
   }
 
   #pun-viewtopic .pa-fld2 a {
@@ -376,10 +373,10 @@
   }
 
   #pun-viewtopic .pa-fld4 {
-    grid-area: 5 / 2 / 6 / -1;
-    place-self: center;
-    margin: 6px 0 0 !important;
-    letter-spacing: .13em;
+    grid-area: 5 / 3;
+    place-self: center start;
+    margin: 8px 0 0 !important;
+    letter-spacing: .1em;
     line-height: 1.2;
     text-align: center;
     white-space: normal;
@@ -397,15 +394,17 @@
   #pun-viewtopic .pa-ua {
     position: static !important;
     box-sizing: border-box;
-    grid-area: 6 / 1 / 7 / -1;
+    grid-area: 5 / 1 / 6 / 3;
     justify-self: start;
+    width: fit-content;
+    max-width: calc(100% - 26px);
     margin: 8px 0 0 26px !important;
     min-height: 20px;
     display: flex !important;
     align-items: center;
   }
 
-  #pun-viewtopic .post-author ul:has(#tuser):not(:has(> .pa-ua)) {
+  #pun-viewtopic .post-author ul:has(#tuser):not(:has(> .pa-ua, > .pa-fld4)) {
     padding-bottom: 30px;
   }
 
