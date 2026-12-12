@@ -13,20 +13,41 @@
 
   const fieldSelector = '.pa-fld5, #pa-fld5';
   const forumDate = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'});
+  function weekOf(day) {
+    const monday = new Date(day + 'T12:00:00Z');
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    return monday.toISOString().slice(0, 10);
+  }
+
+  function unsynced(summary, local) {
+    const now = Date.now();
+    const counted = new Set(summary.recentPostIds);
+    return Object.fromEntries(Object.entries(local || {}).filter(([id, at]) =>
+      /^\d+$/.test(id) && Number.isSafeInteger(at) && at > 0 && at <= now + 60000 &&
+      !counted.has(id) && at >= (summary.cutoffs?.[forumDate.format(new Date(at)).slice(0, 7)] || 0)));
+  }
+
+  function displayStats(value) {
+    const today = forumDate.format(new Date());
+    const current = today.slice(0, 7), monday = weekOf(today);
+    let total = value.total, week = value.weekOf === monday ? value.week : 0;
+    const months = {[current]:{total:0}, ...value.months};
+    for (const at of Object.values(unsynced(value, value.localPosts))) {
+      const day = forumDate.format(new Date(at)), month = day.slice(0, 7);
+      months[month] = {...months[month], total:(months[month]?.total || 0) + 1};
+      total++;
+      if (weekOf(day) === monday) week++;
+    }
+    return {...value, current, week, total, months};
+  }
+
   function fieldStats(root) {
-    const text = root?.querySelector(fieldSelector)?.textContent;
-    if (!text) return;
+    const text = root?.querySelector(fieldSelector)?.textContent || '';
     const start = text.indexOf('{'), end = text.lastIndexOf('}');
     if (start < 0 || end < start) return;
     try {
-      const value=JSON.parse(text.slice(start,end+1));
-      if (value.v !== 1 || !validStats(value) || !Number.isSafeInteger(value.total)) return;
-      const today=forumDate.format(new Date());
-      const current=today.slice(0,7);
-      const monday=new Date(today+'T12:00:00Z');
-      monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7);
-      const week=value.weekOf===monday.toISOString().slice(0,10) ? value.week : 0;
-      return {...value,current,week,months:{[current]:{total:0},...value.months}};
+      const value = JSON.parse(text.slice(start, end + 1));
+      if (value.v === 1 && validStats(value) && Number.isSafeInteger(value.total)) return displayStats(value);
     } catch { /* Empty or invalid fields do not provide statistics. */ }
   }
 
@@ -58,45 +79,65 @@
     return [...entries].map(([name, value]) => `${encode(name)}=${encode(value)}`).join('&');
   }
 
-  async function writeOwnProfile(stats) {
-    if (!stats?.profilePending || stats.v !== 1 || !stats.months || !Number.isSafeInteger(stats.total)) return;
-    const { profilePending, ...summary } = stats;
+  async function updateOwnProfile(update) {
     const url = `/profile.php?section=fields&id=${ownId}`;
     const { field, form, target, charset } = await readOwnForm(url);
-    const value = JSON.stringify(summary);
-    if (field.value === value) return;
+    let prior;
     if (field.value) {
-      const prior = JSON.parse(field.value);
+      prior = JSON.parse(field.value);
       if (prior?.v !== 1 || !prior.months || !Number.isSafeInteger(prior.total)) throw new Error('В fld5 есть данные другого формата.');
-      if ((prior.revision || 0) > summary.revision) return;
     }
+    const summary = update(prior);
+    if (!summary) return;
+    const value = JSON.stringify(summary);
+    if (field.value === value) return summary;
     field.value = value;
     const entries = new FormData(form);
     entries.set('update', form.querySelector('[name=update]')?.value || '1');
     const response = await fetch(target, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: encodeForm(entries, charset), signal: AbortSignal.timeout(12000) });
     if (!response.ok || (await readOwnForm(url)).field.value !== value) throw new Error('Форум не подтвердил запись в fld5.');
+    return summary;
   }
 
-  function syncOwn(stats) {
-    if (Number(window.GroupID) !== 1 || !Number.isSafeInteger(ownId) || ownId < 2) return;
-    if (!stats?.profilePending) return;
-    const syncLatest = () => writeOwnProfile(stats);
-    ownSync ||= (navigator.locks ? navigator.locks.request('akposts-fld5-' + ownId, syncLatest) : syncLatest()).catch(error => {
+  function syncOwn(update) {
+    if (![1, 2].includes(Number(window.GroupID)) || !Number.isSafeInteger(ownId) || ownId < 2) return;
+    const syncLatest = () => updateOwnProfile(update);
+    ownSync = Promise.resolve(ownSync).then(() => navigator.locks ? navigator.locks.request('akposts-fld5-' + ownId, syncLatest) : syncLatest()).catch(error => {
       document.documentElement.dataset.akpostsOwnSync = 'error';
       console.warn('[Постосчиталка] Не удалось обновить своё поле fld5.', error.message);
-    }).finally(() => { ownSync = null; });
+    });
     return ownSync;
   }
 
-  function refreshOwn(stats) {
-    if (!validStats(stats) || !Number.isSafeInteger(ownId) || ownId < 2) return;
+  function renderOwn(stats) {
     for (const wrap of document.querySelectorAll(`.akposts-count-wrap[data-user="${ownId}"]`)) {
-      renderers.get(wrap)?.(stats);
+      renderers.get(wrap)?.(displayStats(stats));
     }
-    syncOwn(stats);
   }
 
-  window.AkatsukiPostProfile = { refreshOwn };
+  async function refreshOwn(stats) {
+    if (!validStats(stats) || !Number.isSafeInteger(ownId) || ownId < 2) return;
+    if (!stats.profilePending) return;
+    const {profilePending, ...summary} = stats;
+    const saved = await syncOwn(prior => {
+      if ((prior?.revision || 0) > summary.revision) return prior;
+      const localPosts = unsynced(summary, prior?.localPosts);
+      return Object.keys(localPosts).length ? {...summary, localPosts} : summary;
+    });
+    if (saved) renderOwn(saved);
+  }
+
+  async function recordOwn(id, at) {
+    const saved = await syncOwn(prior => {
+      const current = forumDate.format(new Date()).slice(0, 7);
+      const base = prior || {v:1,revision:0,current,total:0,week:0,months:{[current]:{total:0}}};
+      const localPosts = unsynced(base, {...base.localPosts, [id]:at});
+      return Object.keys(localPosts).length ? {...base, localPosts} : base;
+    });
+    if (saved) renderOwn(saved);
+  }
+
+  window.AkatsukiPostProfile = { refreshOwn, recordOwn };
 
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
   const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' });

@@ -3,6 +3,7 @@
   const user = Number(window.UserID);
   if (user < 2 || !Number.isSafeInteger(user)) return;
   const api = 'https://akatski-forum-app.vercel.app/api/v1/post-stats';
+  const proxy = 'https://itinessity.alwaysdata.net/permanent-puzzles/api/post-stats';
   const key = 'akposts-pending-' + user;
   const allowed = new Set(['136', '137', '138', '141']);
   const section = new URL(document.querySelector('#pun-crumbs1 a[href*="viewforum.php"], #pun-crumbs2 a[href*="viewforum.php"]')?.href || location.href).searchParams.get('id');
@@ -53,15 +54,27 @@
     // AJAX replies can be rendered without a native submit event or a redirect.
     if (!at || (!matchesSubmission && (at < now - 600000 || at > now + 60000))) return false;
     reported.add(id);
-    send({ topic, page, post: id }, matchesSubmission ? pending.since : null);
+    send({ topic, page, post: id }, matchesSubmission ? pending.since : null, post, at);
     return true;
   }
 
-  async function send(payload, started) {
-    for (const delay of [0, 1500, 5000]) {
-      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+  function isGameReply(post) {
+    const number = Number(post.querySelector('h3 strong')?.textContent);
+    const content = post.querySelector('.post-content')?.cloneNode(true);
+    if (!Number.isInteger(number) || number <= 1 || !content) return false;
+    content.querySelectorAll('script,style,.signature,.post-sig').forEach(node => node.remove());
+    content.querySelectorAll('br').forEach(node => node.replaceWith(' '));
+    content.querySelectorAll('p,div,li,tr,blockquote').forEach(node => node.append(' '));
+    return Array.from(content.textContent.replace(/\s+/g, ' ').trim()).length >= 500;
+  }
+
+  async function send(payload, started, post, at) {
+    if ([1, 2].includes(Number(window.GroupID)) && isGameReply(post)) {
+      await window.AkatsukiPostProfile?.recordOwn?.(payload.post, at);
+    }
+    for (const [endpoint, timeout] of [[api, 4500], [proxy, 12000]]) {
       try {
-        const response = await fetch(api, { method: 'POST', body: new URLSearchParams({ action: 'post', ...payload }), keepalive: true, signal: AbortSignal.timeout(22000) });
+        const response = await fetch(endpoint, { method: 'POST', body: new URLSearchParams({ action: 'post', ...payload }), keepalive: true, signal: AbortSignal.timeout(timeout) });
         if (response.ok) {
           if (pending?.since === started) {
             pending = null;
@@ -72,8 +85,7 @@
           }
           return;
         }
-        if (response.status < 500 && response.status !== 429) return;
-      } catch { /* Try again while this tab is open. */ }
+      } catch { /* Continue to the proxy or leave the post for server reconciliation. */ }
     }
   }
 })();
