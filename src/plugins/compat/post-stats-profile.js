@@ -7,8 +7,11 @@
   let ownSync;
 
   async function readStats(user) {
-    const response = await fetch(`${api}?user=${user}`, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
-    return response.ok ? response.json() : null;
+    const response = await fetch(`${api}?user=${user}`, { credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data?.months?.[data.current] || !/^\d{4}-\d{2}$/.test(data.current)) throw new Error('Некорректная статистика профиля.');
+    return data;
   }
 
   async function readOwnForm(url) {
@@ -63,6 +66,7 @@
     if (stats && !stats.profilePending) return;
     const syncLatest = () => readStats(ownId).then(writeOwnProfile);
     ownSync ||= (navigator.locks ? navigator.locks.request('akposts-fld5-' + ownId, syncLatest) : syncLatest()).catch(error => {
+      document.documentElement.dataset.akpostsOwnSync = 'error';
       console.warn('[Постосчиталка] Не удалось обновить своё поле fld5.', error.message);
     }).finally(() => { ownSync = null; });
     return ownSync;
@@ -88,7 +92,7 @@
     wrap.className = 'akposts-count-wrap';
     wrap.innerHTML = `<button type="button" class="akposts-counter" aria-haspopup="dialog" aria-describedby="akposts-tip" aria-label="Статистика постов">${count.data.trim()}/${number(stats.total)}</button>
       <span class="akposts-tip" id="akposts-tip" role="tooltip"><span>Постов за неделю <b>${number(stats.week)}</b></span><span>Постов за месяц <b>${number(stats.months[stats.current]?.total)}</b></span></span>`;
-    count.replaceWith(wrap);
+    row.replaceChild(wrap, count);
     const dialog = document.createElement('dialog');
     dialog.className = 'akposts-history';
     dialog.setAttribute('aria-labelledby', 'akposts-title');
@@ -142,7 +146,10 @@
   }
 
   readStats(user).then(stats => {
-    mount(stats);
     if (Number(user) === ownId) syncOwn(stats);
-  }).catch(() => {});
+    mount(stats);
+  }).catch(error => {
+    row.dataset.akpostsError = error.message;
+    console.warn('[Постосчиталка] Не удалось показать статистику профиля.', error.message);
+  });
 })();
