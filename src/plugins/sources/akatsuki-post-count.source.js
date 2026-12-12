@@ -105,7 +105,7 @@ async function mount(root,{getArchiveKey}={}){
      const profiles=new Map(users.map(id=>[String(id),'Профиль '+id]));
      for(const record of records)for(const row of record.rows)profiles.set(String(row.id),row.name);
      const rowsByMonth=new Map(records.map(record=>[record.month,new Map(record.rows.map(row=>[String(row.id),row]))]));
-     let completed=0;
+     let completed=0,pendingProfiles=0;
      const failed=[];
      for(const [id,name] of profiles){
        if(Number(id)<2)continue;
@@ -114,9 +114,13 @@ async function mount(root,{getArchiveKey}={}){
          at:Date.parse(record.snapshotCutoff||record.calculatedAt||record.savedAt),
          row:rowsByMonth.get(record.month).get(id)||null,
        }]));
-       try{await update({action:'archive',user:id,months});completed++;}catch(error){failed.push(name+' ('+error.message+')');}
+       try{
+         const result=await update({action:'archive',user:id,months});
+         completed++;
+         if(result.profilePending)pendingProfiles++;
+       }catch(error){failed.push(name+' ('+error.message+')');}
      }
-     status.textContent='Обновлено профилей: '+completed+'.'+(failed.length?' Ошибки: '+failed.join(', ')+'.':'');
+     status.textContent='Обновлено профилей: '+completed+'.'+(pendingProfiles?' Запись из собственной сессии администратора: '+pendingProfiles+'.':'')+(failed.length?' Ошибки: '+failed.join(', ')+'.':'');
    });
  }
  q('#akpc-month').value=months(now)[0];q('#akpc-year').value=day(now).slice(0,4);q('#akpc-year').max=day(now).slice(0,4);

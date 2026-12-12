@@ -66,7 +66,7 @@ function installDeferredExtras() {
     if (rule === 'content') return posts || editor()
     if (rule === 'editor') return editor()
     if (rule === 'profile') return !!document.querySelector('#pun-profile')
-    if (rule === 'post-stats-profile') return !!document.querySelector('#viewprofile #pa-posts')
+    if (rule === 'post-stats-profile') return !!document.querySelector('#viewprofile #pa-posts') || Number(window.GroupID) === 1 && /\/viewtopic\.php$/i.test(location.pathname)
     if (rule === 'post-stats-submit') return Number(window.UserID) > 1 && /\/(?:viewtopic|post)\.php$/i.test(location.pathname)
     if (rule === 'masks') return posts || editor() || !!document.querySelector('#pun-profile')
     if (rule === 'episode') return !!document.querySelector('[data-episode-generator]')

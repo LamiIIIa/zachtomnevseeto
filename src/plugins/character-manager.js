@@ -1,4 +1,4 @@
-// character-manager ver 102
+// character-manager ver 103
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -2230,7 +2230,7 @@ async function mount(root,{getArchiveKey}={}){
      const profiles=new Map(users.map(id=>[String(id),'\u041f\u0440\u043e\u0444\u0438\u043b\u044c '+id]));
      for(const record of records)for(const row of record.rows)profiles.set(String(row.id),row.name);
      const rowsByMonth=new Map(records.map(record=>[record.month,new Map(record.rows.map(row=>[String(row.id),row]))]));
-     let completed=0;
+     let completed=0,pendingProfiles=0;
      const failed=[];
      for(const [id,name] of profiles){
        if(Number(id)<2)continue;
@@ -2239,9 +2239,13 @@ async function mount(root,{getArchiveKey}={}){
          at:Date.parse(record.snapshotCutoff||record.calculatedAt||record.savedAt),
          row:rowsByMonth.get(record.month).get(id)||null,
        }]));
-       try{await update({action:'archive',user:id,months});completed++;}catch(error){failed.push(name+' ('+error.message+')');}
+       try{
+         const result=await update({action:'archive',user:id,months});
+         completed++;
+         if(result.profilePending)pendingProfiles++;
+       }catch(error){failed.push(name+' ('+error.message+')');}
      }
-     status.textContent='\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e \u043f\u0440\u043e\u0444\u0438\u043b\u0435\u0439: '+completed+'.'+(failed.length?' \u041e\u0448\u0438\u0431\u043a\u0438: '+failed.join(', ')+'.':'');
+     status.textContent='\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e \u043f\u0440\u043e\u0444\u0438\u043b\u0435\u0439: '+completed+'.'+(pendingProfiles?' \u0417\u0430\u043f\u0438\u0441\u044c \u0438\u0437 \u0441\u043e\u0431\u0441\u0442\u0432\u0435\u043d\u043d\u043e\u0439 \u0441\u0435\u0441\u0441\u0438\u0438 \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430: '+pendingProfiles+'.':'')+(failed.length?' \u041e\u0448\u0438\u0431\u043a\u0438: '+failed.join(', ')+'.':'');
    });
  }
  q('#akpc-month').value=months(now)[0];q('#akpc-year').value=day(now).slice(0,4);q('#akpc-year').max=day(now).slice(0,4);

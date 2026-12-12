@@ -8,7 +8,7 @@ import { renderPrepaint } from './prepaint.mjs'
 import { patchPluginFooter, stripHeaderPluginCopies } from './background-plugins.mjs'
 import { patchExtras } from './deferred-extras.mjs'
 import { auditDesignFiles } from './design-file-audit.mjs'
-import { updateManagedPlugins, labelManagedPlugins, restoreManagedPlugins, setTags } from './managed-plugin-files.mjs'
+import { updateManagedPlugins, labelManagedPlugins, restoreManagedPlugins, managedFileRows, setTags } from './managed-plugin-files.mjs'
 
 const origin = 'https://akatsukigood.forum.cool'
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 20)
@@ -210,9 +210,14 @@ export async function publish() {
     // Tagging is metadata-only. If it fails, do not reconnect already-retired
     // copies by rolling a fully verified functional release back to old HTML.
     await labelManagedPlugins(files, pluginPublication)
-    for (const extra of manifest.extras.filter(item => item.tags)) {
+    const taggedExtras = manifest.extras.filter(item => item.tags)
+    const extraRows = taggedExtras.length ? await managedFileRows(files) : []
+    for (const extra of taggedExtras) {
       const file = new URL(extraUrls[extra.id]).pathname.split('/').pop()
       await setTags(files, file, extra.tags)
+      for (const old of extraRows.filter(row => row.file !== file && row.comment.startsWith(`${extra.id}-`))) {
+        await setTags(files, old.file, [...extra.tags, 'Архив'])
+      }
     }
     await auditDesignFiles(files, forms, style, css + '\n' + js, dir)
     console.log('Managed plugin files: ' + JSON.stringify(pluginPublication.urls))

@@ -1,11 +1,80 @@
 (() => {
   'use strict';
+  if (window.AkatsukiPostProfile) return;
+  const api = 'https://akatski-forum-app.vercel.app/api/v1/post-stats';
+  const nativeField = 'form[fld5]';
+  const ownId = Number(window.UserID);
+  let ownSync;
+
+  async function readStats(user) {
+    const response = await fetch(`${api}?user=${user}`, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
+    return response.ok ? response.json() : null;
+  }
+
+  async function readOwnForm(url) {
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const charset = response.headers.get('content-type')?.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] || document.characterSet;
+    const decoded = new TextDecoder(charset).decode(await response.arrayBuffer());
+    const field = new DOMParser().parseFromString(decoded, 'text/html').querySelector(`textarea[name="${nativeField}"]`);
+    const form = field?.form;
+    if (!response.ok || !form?.querySelector('[name=form_sent]')) throw new Error('Профиль не открыл форму fld5.');
+    const target = new URL(form.getAttribute('action') || url, location.origin);
+    if (target.origin !== location.origin || target.pathname !== '/profile.php' || target.searchParams.get('section') !== 'fields' || Number(target.searchParams.get('id')) !== ownId) {
+      throw new Error('Форма fld5 не относится к текущему профилю.');
+    }
+    return { field, form, target, charset };
+  }
+
+  function encodeForm(entries, charset) {
+    if (/^utf-?8$/i.test(charset)) return new URLSearchParams(entries).toString();
+    const decoder = new TextDecoder(charset);
+    const bytes = new Map(Array.from({ length: 256 }, (_, byte) => [decoder.decode(Uint8Array.of(byte)), byte]));
+    const encode = value => Array.from(value, char => {
+      if (char === ' ') return '+';
+      if (/^[A-Za-z\d*._-]$/.test(char)) return char;
+      const byte = bytes.get(char);
+      if (byte === undefined) throw new Error('Содержимое поля не поддерживается кодировкой форума.');
+      return '%' + byte.toString(16).padStart(2, '0').toUpperCase();
+    }).join('');
+    return [...entries].map(([name, value]) => `${encode(name)}=${encode(value)}`).join('&');
+  }
+
+  async function writeOwnProfile(stats) {
+    if (!stats?.profilePending || stats.v !== 1 || !stats.months || !Number.isSafeInteger(stats.total)) return;
+    const { profilePending, ...summary } = stats;
+    const url = `/profile.php?section=fields&id=${ownId}`;
+    const { field, form, target, charset } = await readOwnForm(url);
+    const value = JSON.stringify(summary);
+    if (field.value === value) return;
+    if (field.value) {
+      const prior = JSON.parse(field.value);
+      if (prior?.v !== 1 || !prior.months || !Number.isSafeInteger(prior.total)) throw new Error('В fld5 есть данные другого формата.');
+      if ((prior.revision || 0) > summary.revision) return;
+    }
+    field.value = value;
+    const entries = new FormData(form);
+    entries.set('update', form.querySelector('[name=update]')?.value || '1');
+    const response = await fetch(target, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: encodeForm(entries, charset), signal: AbortSignal.timeout(12000) });
+    if (!response.ok || (await readOwnForm(url)).field.value !== value) throw new Error('Форум не подтвердил запись в fld5.');
+  }
+
+  function syncOwn(stats) {
+    if (Number(window.GroupID) !== 1 || !Number.isSafeInteger(ownId) || ownId < 2) return;
+    if (stats && !stats.profilePending) return;
+    const syncLatest = () => readStats(ownId).then(writeOwnProfile);
+    ownSync ||= (navigator.locks ? navigator.locks.request('akposts-fld5-' + ownId, syncLatest) : syncLatest()).catch(error => {
+      console.warn('[Постосчиталка] Не удалось обновить своё поле fld5.', error.message);
+    }).finally(() => { ownSync = null; });
+    return ownSync;
+  }
+
+  window.AkatsukiPostProfile = { syncOwn: () => syncOwn() };
+
   const row = document.querySelector('#viewprofile #pa-posts strong');
   const user = new URLSearchParams(location.search).get('id');
   if (!row || !/^\d+$/.test(user || '') || row.querySelector('.akposts-counter')) return;
   const count = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE && /^\s*\d+\s*$/.test(node.data));
   if (!count) return;
-  const api = 'https://akatski-forum-app.vercel.app/api/v1/post-stats';
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
   const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' });
   const dateName = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -72,6 +141,8 @@
     });
   }
 
-  fetch(`${api}?user=${user}`, { credentials: 'omit', signal: AbortSignal.timeout(8000) })
-    .then(response => response.ok ? response.json() : null).then(mount).catch(() => {});
+  readStats(user).then(stats => {
+    mount(stats);
+    if (Number(user) === ownId) syncOwn(stats);
+  }).catch(() => {});
 })();
