@@ -91,14 +91,6 @@
     letter-spacing: 0.03em;
   }
 
-  #pun-viewtopic .pa-fld2 {
-    width: 100%;
-    min-width: 0;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
   #pun-viewtopic .pa-fld3 {
     min-width: 0;
   }

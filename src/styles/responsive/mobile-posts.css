@@ -52,7 +52,7 @@
 
   #pun-viewtopic .post-author ul {
     --mobile-author-header-height: 34px;
-    --mobile-author-avatar-size: clamp(66px, 22vw, 92px);
+    --mobile-author-avatar-size: clamp(76px, 26vw, 100px);
     --mobile-author-inline-padding: 10px;
     position: relative;
     box-sizing: border-box;
@@ -68,9 +68,9 @@
       transparent var(--mobile-author-header-height)
     );
     display: grid;
-    grid-template-columns: var(--mobile-author-avatar-size) clamp(76px, 23vw, 104px) minmax(0, 1fr);
+    grid-template-columns: var(--mobile-author-avatar-size) clamp(60px, 17vw, 76px) minmax(0, 1fr) clamp(32px, 12vw, 52px);
     grid-template-rows: var(--mobile-author-header-height) repeat(4, auto);
-    column-gap: clamp(6px, 2vw, 12px);
+    column-gap: 6px;
     row-gap: 0;
     align-items: center;
     place-items: center;
@@ -136,7 +136,7 @@
   }
 
   #pun-viewtopic .pa-title {
-    grid-column: 3;
+    grid-column: 3 / -1;
     grid-row: 1;
     min-width: 0;
     width: 100%;
@@ -244,14 +244,14 @@
 
   #pun-viewtopic .pa-fld1 {
     position: static !important;
-    grid-column: 3;
-    grid-row: 3;
+    grid-column: 4;
+    grid-row: 2;
     align-self: center;
     justify-self: center;
     width: 100%;
     min-width: 0;
     height: auto;
-    margin: 6px 0 0;
+    margin: 8px 0 0;
     padding: 0;
     display: flex !important;
     align-items: center;
@@ -295,7 +295,7 @@
     position: static;
     width: 100% !important;
     min-width: 0;
-    margin: 10px 0 0 !important;
+    margin: 8px 0 0 !important;
     padding: 0;
     display: flex !important;
     flex-direction: column;
@@ -307,7 +307,7 @@
   #pun-viewtopic .pa-posts {
     grid-column: 2;
     grid-row: 3;
-    margin-top: 6px !important;
+    margin-top: 4px !important;
   }
 
   #pun-viewtopic .pa-respect {
@@ -342,9 +342,9 @@
 
   #pun-viewtopic .pa-fld2 {
     grid-area: 2 / 3;
-    place-self: center;
+    place-self: center start;
     min-width: 0;
-    margin: 10px 0 0 !important;
+    margin: 8px 0 0 !important;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -373,9 +373,9 @@
   }
 
   #pun-viewtopic .pa-fld4 {
-    grid-area: 5 / 3;
+    grid-area: 5 / 3 / 6 / -1;
     place-self: center start;
-    margin: 8px 0 0 !important;
+    margin: 4px 0 0 !important;
     letter-spacing: .1em;
     line-height: 1.2;
     text-align: center;
@@ -395,10 +395,10 @@
     position: static !important;
     box-sizing: border-box;
     grid-area: 5 / 1 / 6 / 3;
-    justify-self: start;
+    justify-self: end;
     width: fit-content;
     max-width: calc(100% - 26px);
-    margin: 8px 0 0 26px !important;
+    margin: 4px 0 0 26px !important;
     min-height: 20px;
     display: flex !important;
     align-items: center;

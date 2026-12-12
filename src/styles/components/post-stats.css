@@ -9,7 +9,7 @@
 .pa-posts .akposts-tip { left: 50%; transform: translateX(-50%); }
 @media (max-width: 700px) {
   #pun-viewtopic .pa-posts .akposts-count-wrap { position: static; }
-  #pun-viewtopic .pa-posts .akposts-counter { font-size: clamp(10px, 3.25vw, 14px); font-variant-numeric: tabular-nums; }
+  #pun-viewtopic .pa-posts .akposts-counter { font-size: clamp(10px, 3vw, 13px); font-variant-numeric: tabular-nums; }
   #pun-viewtopic .pa-posts .akposts-tip { inset: calc(100% + 4px) 8px auto auto; transform: none; }
   #pun-viewtopic .post-author:has(.akposts-count-wrap:is(:hover, :focus-within)) { z-index: 25; }
 }
