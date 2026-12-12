@@ -61,6 +61,7 @@
 @import "./components/forms.css";
 @import "./components/forum-icons.css";
 @import "./components/forum-card-list.css";
+@import "./components/post-stats.css";
 @import "./pages/index.css";
 @import "./pages/viewforum.css";
 @import "./pages/search.css";

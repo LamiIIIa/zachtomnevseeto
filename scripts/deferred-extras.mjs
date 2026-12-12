@@ -66,6 +66,8 @@ function installDeferredExtras() {
     if (rule === 'content') return posts || editor()
     if (rule === 'editor') return editor()
     if (rule === 'profile') return !!document.querySelector('#pun-profile')
+    if (rule === 'post-stats-profile') return !!document.querySelector('#viewprofile #pa-posts')
+    if (rule === 'post-stats-submit') return Number(window.UserID) > 1 && /\/(?:viewtopic|post)\.php$/i.test(location.pathname)
     if (rule === 'masks') return posts || editor() || !!document.querySelector('#pun-profile')
     if (rule === 'episode') return !!document.querySelector('[data-episode-generator]')
     if (rule === 'chronology') return !!document.querySelector('.bbchron')
@@ -236,6 +238,12 @@ export function patchExtras(source, section, urls = {}) {
     const json = JSON.stringify(item).replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`).replace(/</g, '\\u003c')
     return `<script type="application/json" data-forum-extra="${item.id}">${json}</script>`
   })
-  if (section !== 'header') return patched
+  if (section !== 'header') {
+    const additions = ['post-stats-profile', 'post-stats-submit'].filter(id => urls[id] && !patched.includes(`data-forum-extra="${id}"`)).map(id => {
+      const json = JSON.stringify({ id, rule: id, src: urls[id], attributes: { charset: 'utf-8' } }).replace(/</g, '\\u003c')
+      return `<script type="application/json" data-forum-extra="${id}">${json}</script>`
+    })
+    return additions.length ? `${patched}\n${additions.join('\n')}` : patched
+  }
   return `<!-- forum-extras-bootstrap:start -->\n<script>(${criticalHints.toString()})();\n(${installDeferredExtras.toString()})();</script>\n<!-- forum-extras-bootstrap:end -->\n` + patched
 }
