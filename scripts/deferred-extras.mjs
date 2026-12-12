@@ -136,6 +136,14 @@ function installDeferredExtras() {
   function startMasks() {
     if (masksStarted || document.readyState === 'loading') return;
     masksStarted = true;
+    var stats = items().find(function (item) { return item.id === 'post-stats-profile' && !done[item.id] && eligible(item.rule); });
+    if (stats) {
+      done[stats.id] = true;
+      void execute(stats).catch(function (error) {
+        delete done[stats.id];
+        state.errors.push({id:stats.id,message:error.message});
+      });
+    }
     masksJob = (async function () {
       var pending = items().filter(function (item) {
         return !done[item.id] && eligible(item.rule) && (['profile-fields','profile-masks','quote-avatars','post-font-size'].includes(item.id) || item.code && /hvScriptSet\.addMask|setLinkAndAva\s*\(/.test(item.code));

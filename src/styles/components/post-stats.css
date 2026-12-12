@@ -1,10 +1,11 @@
 .akposts-count-wrap { position: relative; display: inline-block; }
+.post-author .pa-fld5, #viewprofile #pa-fld5 { display: none !important; }
 .akposts-counter { appearance: none; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
 .akposts-counter:hover { text-decoration: underline; text-underline-offset: .18em; }
 .akposts-counter:focus-visible, .akposts-history :is(button, select):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .akposts-tip { display: none; position: absolute; z-index: 20; inset: 100% auto auto 0; width: max-content; max-width: 80vw; padding: 8px 12px; border: 1px solid var(--color-sub-border, #d9c6c2); border-radius: 10px; background: var(--color-qv, #fffaf9); color: var(--color-txt1, #302626); box-shadow: 0 4px 18px #0003; font: 14px/1.6 var(--font-g, sans-serif); text-align: start; pointer-events: none; }
 .akposts-tip > span { display: flex; justify-content: space-between; gap: 15px; }
-.akposts-count-wrap:is(:hover, :focus-within) .akposts-tip { display: block; }
+.akposts-count-wrap:is(:hover, :focus-within) .akposts-tip:not([hidden]) { display: block; }
 .pa-posts .akposts-counter { white-space: nowrap; }
 .pa-posts .akposts-tip { left: 50%; transform: translateX(-50%); }
 @media (max-width: 700px) {

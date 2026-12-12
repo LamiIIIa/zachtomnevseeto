@@ -1,12 +1,9 @@
 (() => {
   'use strict';
   if (window.AkatsukiPostProfile) return;
-  const api = 'https://akatski-forum-app.vercel.app/api/v1/post-stats';
   const nativeField = 'form[fld5]';
   const ownId = Number(window.UserID);
-  const requests = new Map();
   const renderers = new WeakMap();
-  const scheduled = new WeakSet();
   let tipId = 0;
   let ownSync;
 
@@ -14,24 +11,23 @@
     return !!data?.months?.[data.current] && /^\d{4}-\d{2}$/.test(data.current);
   }
 
-  async function readStats(user) {
-    const response = await fetch(`${api}?user=${user}`, { credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    if (!validStats(data)) throw new Error('Некорректная статистика профиля.');
-    return data;
-  }
-
-  function statsFor(user) {
-    let request = requests.get(user);
-    if (!request) {
-      request = readStats(user).catch(error => {
-        if (requests.get(user) === request) requests.delete(user);
-        throw error;
-      });
-      requests.set(user, request);
-    }
-    return request.then(stats => requests.get(user) === request ? stats : statsFor(user));
+  const fieldSelector = '.pa-fld5, #pa-fld5';
+  const forumDate = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'});
+  function fieldStats(root) {
+    const text = root?.querySelector(fieldSelector)?.textContent;
+    if (!text) return;
+    const start = text.indexOf('{'), end = text.lastIndexOf('}');
+    if (start < 0 || end < start) return;
+    try {
+      const value=JSON.parse(text.slice(start,end+1));
+      if (value.v !== 1 || !validStats(value) || !Number.isSafeInteger(value.total)) return;
+      const today=forumDate.format(new Date());
+      const current=today.slice(0,7);
+      const monday=new Date(today+'T12:00:00Z');
+      monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7);
+      const week=value.weekOf===monday.toISOString().slice(0,10) ? value.week : 0;
+      return {...value,current,week,months:{[current]:{total:0},...value.months}};
+    } catch { /* Empty or invalid fields do not provide statistics. */ }
   }
 
   async function readOwnForm(url) {
@@ -83,8 +79,8 @@
 
   function syncOwn(stats) {
     if (Number(window.GroupID) !== 1 || !Number.isSafeInteger(ownId) || ownId < 2) return;
-    if (stats && !stats.profilePending) return;
-    const syncLatest = () => readStats(ownId).then(writeOwnProfile);
+    if (!stats?.profilePending) return;
+    const syncLatest = () => writeOwnProfile(stats);
     ownSync ||= (navigator.locks ? navigator.locks.request('akposts-fld5-' + ownId, syncLatest) : syncLatest()).catch(error => {
       document.documentElement.dataset.akpostsOwnSync = 'error';
       console.warn('[Постосчиталка] Не удалось обновить своё поле fld5.', error.message);
@@ -94,14 +90,13 @@
 
   function refreshOwn(stats) {
     if (!validStats(stats) || !Number.isSafeInteger(ownId) || ownId < 2) return;
-    requests.set(ownId, Promise.resolve(stats));
     for (const wrap of document.querySelectorAll(`.akposts-count-wrap[data-user="${ownId}"]`)) {
       renderers.get(wrap)?.(stats);
     }
     syncOwn(stats);
   }
 
-  window.AkatsukiPostProfile = { refreshOwn, syncOwn: () => syncOwn() };
+  window.AkatsukiPostProfile = { refreshOwn };
 
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
   const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' });
@@ -119,17 +114,26 @@
     const counter = wrap.querySelector('button');
     const [weekCount, monthCount] = wrap.querySelectorAll('b');
     let latest;
-    function render(value) {
+    function render(value, pending = false) {
       latest = value;
+      const tip = wrap.querySelector('.akposts-tip');
+      counter.disabled = !value;
+      tip.hidden = !value;
+      if (!value) {
+        counter.textContent = `${messages}/${pending ? '…' : '—'}`;
+        counter.setAttribute('aria-label', pending ? 'Загрузка статистики постов' : 'Статистика постов временно недоступна');
+        return;
+      }
       counter.textContent = `${messages}/${number(value.total)}`;
       counter.setAttribute('aria-label', `Сообщений ${messages}, постов ${number(value.total)}. Открыть статистику постов`);
       weekCount.textContent = number(value.week);
       monthCount.textContent = number(value.months[value.current]?.total);
     }
     renderers.set(wrap, render);
-    render(stats);
-    counter.addEventListener('click', () => showHistory(row, latest));
+    render(stats, true);
+    counter.addEventListener('click', () => { if (latest) showHistory(row, latest); });
     row.replaceChild(wrap, count);
+    return render;
   }
 
   function showHistory(row, stats) {
@@ -187,36 +191,29 @@
     dialog.showModal();
   }
 
-  function loadCounter(row, user, ownProfile = false) {
-    if (!row || !Number.isSafeInteger(user) || user < 2 || scheduled.has(row) || row.querySelector('.akposts-counter')) return;
+  function loadCounter(row, user, stats) {
+    if (!row || !Number.isSafeInteger(user) || user < 2 || row.querySelector('.akposts-counter')) return;
     const count = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE && /^\s*\d+\s*$/.test(node.data));
-    if (!count) return;
-    scheduled.add(row);
-    statsFor(user).then(stats => {
-      if (ownProfile) syncOwn(stats);
-      if (row.isConnected && count.parentNode === row) mountCounter(row, count, user, stats);
-    }).catch(error => {
-      scheduled.delete(row);
-      row.dataset.akpostsError = error.message;
-      console.warn('[Постосчиталка] Не удалось показать статистику профиля.', error.message);
-    });
+    if (count) {
+      const render=mountCounter(row, count, user, stats);
+      if (!stats) render(null);
+    }
   }
 
-  const profileRow = document.querySelector('#viewprofile #pa-posts strong');
   const profileUser = Number(new URLSearchParams(location.search).get('id'));
-  loadCounter(profileRow, profileUser, profileUser === ownId);
+  function loadProfile() {
+    const profile = document.querySelector('#viewprofile');
+    loadCounter(profile?.querySelector('#pa-posts strong'), profileUser, fieldStats(profile));
+  }
+  loadProfile();
+  document.addEventListener('forum-design:ready', loadProfile, { once: true });
 
   const topic = document.querySelector('#pun-viewtopic [id^="topic_t"]');
   if (!topic) return;
-  const loadAuthor = row => loadCounter(row, Number(row.closest('.post')?.dataset.userId));
-  const visible = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      visible.unobserve(entry.target);
-      loadAuthor(entry.target);
-    }
-  }, { rootMargin: '360px 0px' }) : null;
-  const watchAuthor = row => visible ? visible.observe(row) : loadAuthor(row);
+  const watchAuthor = row => {
+    const author=row.closest('.post-author');
+    loadCounter(row, Number(author?.closest('.post')?.dataset.userId), fieldStats(author));
+  };
   topic.querySelectorAll('.post-author .pa-posts').forEach(watchAuthor);
   new MutationObserver(records => {
     for (const record of records) {
@@ -224,11 +221,6 @@
         if (node.nodeType !== Node.ELEMENT_NODE) continue;
         if (node.matches('.post-author .pa-posts')) watchAuthor(node);
         node.querySelectorAll('.post-author .pa-posts').forEach(watchAuthor);
-      }
-      if (visible) for (const node of record.removedNodes) {
-        if (node.nodeType !== Node.ELEMENT_NODE || node.isConnected) continue;
-        if (node.matches('.pa-posts')) visible.unobserve(node);
-        node.querySelectorAll('.pa-posts').forEach(row => visible.unobserve(row));
       }
     }
   }).observe(topic, { childList: true, subtree: true });

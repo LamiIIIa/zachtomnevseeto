@@ -130,6 +130,7 @@ const css = `
 #pun-index table.fd-fast-table td.forum-card__main {display:block!important;width:100%!important;min-width:0!important;box-sizing:border-box!important;border:0!important;}
 #pun-index table.fd-fast-table td.forum-card__last-post {display:grid!important;width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;border:0!important;white-space:normal!important;word-break:normal!important;}
 #pun-index table.fd-fast-table td.tc2,#pun-index table.fd-fast-table td.tc3,#pun-index table.fd-fast-table .icon {display:none!important;}
+.post-author .pa-fld5,#viewprofile #pa-fld5 {display:none!important;}
 `
 
 export function renderPrepaint(fontUrls = []) {
