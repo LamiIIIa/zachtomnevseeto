@@ -6,7 +6,7 @@
   const renderers = new WeakMap();
   let tipId = 0;
   let ownSync;
-  let ownHistoryRequested = false;
+  let ownSyncRequested = false;
 
   function validStats(data) {
     return !!data?.months?.[data.current] && /^\d{4}-\d{2}$/.test(data.current);
@@ -126,19 +126,24 @@
       return Object.keys(localPosts).length ? {...summary, localPosts} : summary;
     });
     if (saved) renderOwn(saved);
+    return saved;
   }
 
-  function restoreOwnHistory(user, stats) {
-    if (user !== ownId || ownId < 2 || Number(window.GroupID) !== 1 || ownHistoryRequested ||
-        Object.keys(stats?.months || {}).some(month => month < stats.current)) return;
-    ownHistoryRequested = true;
+  function syncOwnFromServer(missingHistory = false) {
+    if (Number(window.GroupID) !== 1 || !Number.isSafeInteger(ownId) || ownId < 2 || ownSyncRequested ||
+        document.querySelector(`textarea[name="${nativeField}"]`)) return;
+    const key = `akposts-own-sync-${ownId}`;
+    try {
+      if (!missingHistory && Date.now() - Number(sessionStorage.getItem(key)) < 600000) return;
+    } catch { /* The check can still run without browser storage. */ }
+    ownSyncRequested = true;
     const endpoint = `https://akatski-forum-app.vercel.app/api/v1/post-stats?user=${ownId}`;
     void (async () => {
       try {
         const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
         if (!response.ok) return;
         const summary = await response.json();
-        if (summary.total > 0) await refreshOwn(summary, true);
+        if (summary.total > 0 && await refreshOwn(summary, true)) sessionStorage.setItem(key, String(Date.now()));
       } catch { /* The native field remains available while the server is unreachable. */ }
     })();
   }
@@ -255,7 +260,7 @@
     if (count) {
       const render=mountCounter(row, count, user, stats);
       if (!stats) render(null);
-      restoreOwnHistory(user, stats);
+      if (user === ownId && !Object.keys(stats?.months || {}).some(month => month < stats.current)) syncOwnFromServer(true);
     }
   }
 
@@ -268,12 +273,16 @@
   document.addEventListener('forum-design:ready', loadProfile, { once: true });
 
   const topic = document.querySelector('#pun-viewtopic [id^="topic_t"]');
-  if (!topic) return;
+  if (!topic) {
+    syncOwnFromServer();
+    return;
+  }
   const watchAuthor = row => {
     const author=row.closest('.post-author');
     loadCounter(row, Number(author?.closest('.post')?.dataset.userId), fieldStats(author));
   };
   topic.querySelectorAll('.post-author .pa-posts').forEach(watchAuthor);
+  syncOwnFromServer();
   new MutationObserver(records => {
     for (const record of records) {
       for (const node of record.addedNodes) {
