@@ -315,8 +315,7 @@
 
   #pun-viewtopic .pa-fld2,
   #pun-viewtopic .pa-fld3,
-  #pun-viewtopic .pa-fld4,
-  #pun-viewtopic .pa-fld5 {
+  #pun-viewtopic .pa-fld4 {
     position: static !important;
     box-sizing: border-box;
     width: fit-content;
@@ -360,15 +359,6 @@
     align-self: center;
     justify-self: center;
     margin: 0 !important;
-  }
-
-  #pun-viewtopic .pa-fld5 {
-    grid-column: 4;
-    grid-row: 4;
-    align-self: center;
-    justify-self: center;
-    margin: 0 !important;
-    padding: 4px 7px;
   }
 
   #pun-viewtopic .pa-ua {
