@@ -6,6 +6,7 @@
   const renderers = new WeakMap();
   let tipId = 0;
   let ownSync;
+  let ownHistoryRequested = false;
 
   function validStats(data) {
     return !!data?.months?.[data.current] && /^\d{4}-\d{2}$/.test(data.current);
@@ -115,9 +116,9 @@
     }
   }
 
-  async function refreshOwn(stats) {
+  async function refreshOwn(stats, restoringHistory = false) {
     if (!validStats(stats) || !Number.isSafeInteger(ownId) || ownId < 2) return;
-    if (!stats.profilePending) return;
+    if (!stats.profilePending && !restoringHistory) return;
     const {profilePending, ...summary} = stats;
     const saved = await syncOwn(prior => {
       if ((prior?.revision || 0) > summary.revision) return prior;
@@ -125,6 +126,21 @@
       return Object.keys(localPosts).length ? {...summary, localPosts} : summary;
     });
     if (saved) renderOwn(saved);
+  }
+
+  function restoreOwnHistory(user, stats) {
+    if (user !== ownId || ownId < 2 || Number(window.GroupID) !== 1 || ownHistoryRequested ||
+        Object.keys(stats?.months || {}).some(month => month < stats.current)) return;
+    ownHistoryRequested = true;
+    const endpoint = `https://akatski-forum-app.vercel.app/api/v1/post-stats?user=${ownId}`;
+    void (async () => {
+      try {
+        const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) return;
+        const summary = await response.json();
+        if (summary.total > 0) await refreshOwn(summary, true);
+      } catch { /* The native field remains available while the server is unreachable. */ }
+    })();
   }
 
   async function recordOwn(id, at) {
@@ -239,6 +255,7 @@
     if (count) {
       const render=mountCounter(row, count, user, stats);
       if (!stats) render(null);
+      restoreOwnHistory(user, stats);
     }
   }
 
