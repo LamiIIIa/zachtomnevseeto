@@ -138,6 +138,7 @@
   }
 
   window.AkatsukiPostProfile = { refreshOwn, recordOwn };
+  document.dispatchEvent(new Event('akposts:writer-ready'));
 
   const number = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
   const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' });

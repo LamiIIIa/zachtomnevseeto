@@ -2,6 +2,7 @@
   'use strict';
   const user = Number(window.UserID);
   if (user < 2 || !Number.isSafeInteger(user)) return;
+  const group = Number(window.GroupID);
   const api = 'https://akatski-forum-app.vercel.app/api/v1/post-stats';
   const proxy = 'https://itinessity.alwaysdata.net/permanent-puzzles/api/post-stats';
   const key = 'akposts-pending-' + user;
@@ -26,7 +27,13 @@
   if (!topicRoot) return;
   function reportAnchor() {
     const anchor = /^#p(\d+)$/.exec(location.hash);
-    return !!anchor && report(document.getElementById(`p${anchor[1]}`));
+    const post = anchor && document.getElementById(`p${anchor[1]}`);
+    if (report(post)) return true;
+    if (group === 1 && post && topicRoot.contains(post) && Number(post.dataset.userId) === user && !reported.has(anchor[1])) {
+      reported.add(anchor[1]);
+      void recoverOwn();
+    }
+    return false;
   }
   if (!reportAnchor()) {
     for (const post of [...topicRoot.querySelectorAll('.post[id^=p]')].reverse()) if (report(post)) break;
@@ -68,9 +75,23 @@
     return Array.from(content.textContent.replace(/\s+/g, ' ').trim()).length >= 500;
   }
 
+  function withWriter(update) {
+    if (window.AkatsukiPostProfile) return update(window.AkatsukiPostProfile);
+    document.addEventListener('akposts:writer-ready', () => update(window.AkatsukiPostProfile), { once: true });
+  }
+
+  async function recoverOwn() {
+    try {
+      const response = await fetch(`${api}?user=${user}`, { signal: AbortSignal.timeout(6000) });
+      if (!response.ok) return;
+      const stats = await response.json();
+      withWriter(writer => writer.refreshOwn(stats));
+    } catch { /* A later visit can apply the confirmed server revision. */ }
+  }
+
   async function send(payload, started, post, at) {
-    if ([1, 2].includes(Number(window.GroupID)) && isGameReply(post)) {
-      await window.AkatsukiPostProfile?.recordOwn?.(payload.post, at);
+    if ([1, 2].includes(group) && isGameReply(post)) {
+      await withWriter(writer => writer.recordOwn(payload.post, at));
     }
     for (const [endpoint, timeout] of [[api, 4500], [proxy, 12000]]) {
       try {
@@ -81,7 +102,7 @@
             try { sessionStorage.removeItem(key); } catch { /* The post was already confirmed. */ }
           }
           if (response.status === 200) {
-            response.json().then(stats => window.AkatsukiPostProfile?.refreshOwn?.(stats)).catch(() => {});
+            response.json().then(stats => withWriter(writer => writer.refreshOwn(stats))).catch(() => {});
           }
           return;
         }
