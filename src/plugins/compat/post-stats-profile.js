@@ -95,7 +95,7 @@
     field.value = value;
     const entries = new FormData(form);
     entries.set('update', form.querySelector('[name=update]')?.value || '1');
-    const response = await fetch(target, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: encodeForm(entries, charset), signal: AbortSignal.timeout(12000) });
+    const response = await fetch(target, { method: 'POST', credentials: 'same-origin', cache: 'no-store', referrer: target.href, referrerPolicy: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: encodeForm(entries, charset), signal: AbortSignal.timeout(12000) });
     if (!response.ok || (await readOwnForm(url)).field.value !== value) throw new Error('Форум не подтвердил запись в fld5.');
     return summary;
   }
