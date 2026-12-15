@@ -1,4 +1,4 @@
-// character-manager ver 104
+// character-manager ver 105
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -2005,8 +2005,7 @@ function streakProgress(dates,count,today){
   return {done:best>=count,hasToday:datesInOrder.includes(today),count:Math.min(best,count)};
 }
 function consecutiveDays(dates,count){return streakProgress(dates,count).done;}
-async function check(e,topics,withProgress=false){const t=target(e.url);if(e.rule==='visit')return visits.some(x=>x.key===stamp(e));if(e.rule==='like'){const r=await api({method:'post.getVotesByPosts',post_id:t.post,fields:'post_id,user_id,value'});const rows=Array.isArray(r)?r:[];const row=rows.find(x=>String(x.post_id)===t.post);if(!row)return false;if(!Array.isArray(row.votes))throw Error('\u0421\u043f\u0438\u0441\u043e\u043a \u0433\u043e\u043b\u043e\u0441\u043e\u0432 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d');return row.votes.some(v=>String(v.user_id)===uid()&&Number(v.value)===1);}if(!topics.has(t.topic))topics.set(t.topic,topicPosts(t.topic));const posts=await topics.get(t.topic);if(e.rule==='participation'){
-  const today=day(now());
+async function check(e,topics,withProgress=false,today=day(now())){const t=target(e.url);if(e.rule==='visit')return visits.some(x=>x.key===stamp(e));if(e.rule==='like'){const r=await api({method:'post.getVotesByPosts',post_id:t.post,fields:'post_id,user_id,value'});const rows=Array.isArray(r)?r:[];const row=rows.find(x=>String(x.post_id)===t.post);if(!row)return false;if(!Array.isArray(row.votes))throw Error('\u0421\u043f\u0438\u0441\u043e\u043a \u0433\u043e\u043b\u043e\u0441\u043e\u0432 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d');return row.votes.some(v=>String(v.user_id)===uid()&&Number(v.value)===1);}if(!topics.has(t.topic))topics.set(t.topic,topicPosts(t.topic));const posts=await topics.get(t.topic);if(e.rule==='participation'){
   let count=0,hasToday=false;
   for(const post of posts){
     if(author(post)!==uid())continue;
@@ -2018,10 +2017,9 @@ async function check(e,topics,withProgress=false){const t=target(e.url);if(e.rul
   const progress={done:count>=e.participationCount,count,hasToday};
   return withProgress?progress:progress.done;
 }if(e.rule==='streak'){
-  const today=day(now());
   const progress=streakProgress(posts.filter(p=>author(p)===uid()).map(postDay).filter(d=>d>=e.streakFrom&&d<=today),e.streakDays,today);
   return withProgress?progress:progress.done;
-}return posts.some(p=>{if(author(p)!==uid())return false;const d=postDay(p);return e.rule==='period'?!!d&&d>=e.dateFrom&&d<=e.dateTo:e.rule!=='today'||d===day(now());});}
+}return posts.some(p=>{if(author(p)!==uid())return false;const d=postDay(p);return e.rule==='period'?!!d&&d>=e.dateFrom&&d<=e.dateTo:e.rule!=='today'||d===today;});}
 const cacheKey=()=>'ak-events-check-v1:'+uid();
 function cachedChecks(){
   try{
@@ -2083,12 +2081,12 @@ async function checkAll(manual=false){
       }
       states[e.id]={...current,checking:true};renderSide();
       try{
-        const result=await check(e,topics,true);
+        const result=await check(e,topics,true,today);
         const progress=typeof result==='object'?result:{done:result};
-        const state={...progress,day:day(now()),version:key};
+        const state={...progress,day:today,version:key};
         states[e.id]=state;
         rememberCheck(e,state);
-        if(progress.done)await remember(e);
+        if(progress.done&&(e.rule!=='today'||today===day(now())))await remember(e);
       }catch(error){
         ok=false;
         states[e.id]={...states[e.id],checking:false,error:error.message};
@@ -2120,7 +2118,25 @@ function closeHover(){hovered=false;clearTimeout(closeTimer);closeTimer=setTimeo
 toggle.addEventListener('mouseenter',openHover);side.addEventListener('mouseenter',openHover);toggle.addEventListener('mouseleave',closeHover);side.addEventListener('mouseleave',closeHover);toggle.addEventListener('focus',openHover);side.addEventListener('focusin',openHover);toggle.addEventListener('blur',closeHover);side.addEventListener('focusout',closeHover);
 toggle.onclick=()=>{pinned=!pinned;hidden=!pinned;visibility();};document.body.append(side,toggle);visibility();window.addEventListener('resize',visibility);side.addEventListener('click',e=>{const close=e.target.closest('[data-ake-dismiss]');if(close){const event=shared?.events.find(x=>x.id===close.dataset.akeDismiss);if(event){close.disabled=true;dismiss(event).catch(error=>{states[event.id]={error:error.message};renderSide();});}return;}if(e.target.closest('[data-ake-check]'))void refresh(true);const a=e.target.closest('[data-ake-open]');if(a){const event=shared?.events.find(x=>x.id===a.dataset.akeOpen);if(event?.rule==='visit')visit(event).catch(err=>{states[event.id]={error:err.message};renderSide();});}});
 function scan(){document.querySelectorAll('[data-ak-events-admin]').forEach(mountAdmin);}scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});try{await config();visits=await loadVisits();lastRefresh=Date.now();renderSide();for(const e of shared.events.filter(visible)){if(e.rule==='visit'&&!dismissed(e)&&target(e.url).href===location.href)await visit(e);}if(innerWidth>=1100)await checkAll();}catch(e){side.innerHTML='<p>\u0418\u0432\u0435\u043d\u0442\u044b \u0432\u0440\u0435\u043c\u0435\u043d\u043d\u043e \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u044b: '+esc(e.message)+'</p>';}
-const refreshVisible=()=>{if(!document.hidden&&innerWidth>=1100)void refresh();};
+let visibleDay=day(now()),rolloverTimer;
+function scheduleRollover(){
+  clearTimeout(rolloverTimer);
+  const current=now(),date=day(current);
+  let low=current,high=current+26*3600000;
+  while(high-low>250){
+    const mid=Math.floor((low+high)/2);
+    if(day(mid)===date)low=mid;
+    else high=mid;
+  }
+  rolloverTimer=setTimeout(refreshVisible,Math.max(1,high-current));
+}
+function refreshVisible(){
+  const today=day(now());
+  if(today!==visibleDay){visibleDay=today;renderSide();}
+  scheduleRollover();
+  if(!document.hidden&&innerWidth>=1100)void refresh();
+}
+scheduleRollover();
 document.addEventListener('visibilitychange',refreshVisible);
 window.addEventListener('focus',refreshVisible);
 setInterval(refreshVisible,Math.max(30000,Number(CFG.eventsCheckInterval)||120000));}
