@@ -46,14 +46,15 @@
 }
 
 .punbb .post-content .quote-box.fd-float-image-quote:not(.spoiler-box) {
-  box-sizing: border-box;
   min-height: 0 !important;
-  padding: clamp(14px, 2vw, 24px) !important;
+  padding: 0 !important;
 }
 
 .punbb .quote-box.fd-float-image-quote:not(.spoiler-box) > blockquote {
+  /* The theme draws the quote frame on the blockquote. */
+  box-sizing: border-box;
   margin: 0 !important;
-  padding: 0 !important;
+  padding: clamp(14px, 2vw, 24px) !important;
   text-align: center;
 }
 
