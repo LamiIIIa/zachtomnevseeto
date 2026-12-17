@@ -9,6 +9,7 @@
     if (typeof value !== 'string' || !value.trim()) return '';
     try {
       const url = new URL(value, location.href);
+      if (url.origin === location.origin && url.pathname.startsWith('/img/avatars/')) url.hostname = 'forumavatars.ru';
       if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
       if (location.protocol === 'https:') url.protocol = 'https:';
       return url.href;
@@ -18,7 +19,7 @@
   function postAuthor(post) {
     const author = post?.querySelector('.pa-author');
     if (!author) return null;
-    const nameNode = author.cloneNode(true);
+    const nameNode = (author.querySelector('a') || author).cloneNode(true);
     nameNode.querySelectorAll('.acchide, br').forEach(node => node.remove());
     const profile = author.querySelector('a[href*="profile.php"]') || post.querySelector('.pl-email a[href*="profile.php"]');
     const user = post.dataset.userId || profile?.href.match(/[?&]id=(\d+)/)?.[1] || '';
@@ -57,11 +58,20 @@
     return { name: /,undefined$/.test(label) ? 'Гость' : label };
   }
 
+  function visibleAvatarByName(name) {
+    const avatars = new Set();
+    for (const post of document.querySelectorAll('.post[id^="p"]')) {
+      const author = postAuthor(post);
+      if (author?.name === name && author.avatar) avatars.add(author.avatar);
+    }
+    return avatars.size === 1 ? avatars.values().next().value : '';
+  }
+
   function render(cite, quote, info, profile) {
     const post = info.id && document.getElementById('p' + info.id);
     const author = postAuthor(post);
     const name = (author?.masked ? author.name : '') || info.name || author?.name || profile?.username || 'Автор сообщения';
-    const avatar = (author?.masked ? author.avatar : '') || info.avatar || author?.avatar || imageUrl(profile?.avatar) || fallback;
+    const avatar = (author?.masked ? author.avatar : '') || info.avatar || author?.avatar || imageUrl(profile?.avatar) || (!info.id && info.name ? visibleAvatarByName(info.name) : '') || fallback;
     const signature = JSON.stringify([name, avatar, info.id, info.href, !!post]);
     if (cite.dataset.quoteAvatar === signature) return;
     cite.dataset.quoteAvatar = signature;
@@ -82,7 +92,7 @@
     const authorName = document.createElement('span');
     authorName.className = 'qc-uname';
     authorName.textContent = name;
-    cite.replaceChildren(avatarBox, prefix, ' ', authorName);
+    cite.replaceChildren(avatarBox, prefix, '\u00a0', authorName);
     const href = info.id ? (post ? '#p' + info.id : '/viewtopic.php?pid=' + info.id + '#p' + info.id) : info.href;
     if (href) {
       const link = document.createElement('a');
@@ -99,7 +109,7 @@
       const linkBox = document.createElement('span');
       linkBox.className = 'qc-post-link';
       linkBox.append(link);
-      cite.append(' ', linkBox);
+      cite.append('\u00a0', linkBox);
     }
     quote.classList.add('with-avatar');
     if (document.getElementById('pun-messages') && !href) {

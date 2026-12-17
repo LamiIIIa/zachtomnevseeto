@@ -37,6 +37,19 @@ try {
  await page.evaluate(() => { window.quote = author => { window.quoted = author }; window.setLinkAndAva() })
  await page.waitForFunction(() => document.querySelector('cite img')?.naturalWidth === 1)
  assert.equal(await page.locator('cite .author-avatar img').getAttribute('src'), 'https://fixture.test/avatar.gif')
+ await page.evaluate(() => {
+  const cite = document.querySelector('cite')
+  delete cite.dataset.quoteSource
+  cite.textContent = 'Pain написал(а):'
+  window.setLinkAndAva()
+ })
+ assert.equal(await page.locator('cite .author-avatar img').getAttribute('src'), 'https://fixture.test/avatar.gif')
+ await page.evaluate(() => {
+  const cite = document.querySelector('cite')
+  delete cite.dataset.quoteSource
+  cite.textContent = '62895,100 написал(а):'
+  window.setLinkAndAva()
+ })
  await page.locator('.pl-quote a').click()
  assert.equal(await page.evaluate(() => window.quoted), 'Pain,#p62895,100')
  const mask = await page.evaluate(() => {

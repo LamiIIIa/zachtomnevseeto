@@ -38,6 +38,13 @@
   border-radius: 0;
 }
 
+@media (min-width: 701px) {
+  .punbb .quote-box:is(.fd-quote-reserved, .with-avatar):not(.spoiler-box) > blockquote {
+    margin-left: -30px;
+    padding-left: 52px;
+  }
+}
+
 .punbb .quote-box:not(.spoiler-box) > cite {
   position: absolute;
   top: 5px;
