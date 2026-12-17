@@ -19,6 +19,14 @@ export function patchStyle(source, cssUrl) {
   return source.replace(markers, `/* forum-local:start */\n@import url("${cssUrl}");\n/* forum-local:end */`)
 }
 
+function stripBootScriptCopies(html) {
+  return html.replace(/<!--[\s\S]*?-->|<script\b([^>]*)>[\s\S]*?<\/script>/gi, (tag, attrs) => {
+    if (!attrs) return tag
+    const src = attrs.match(/\bsrc=["']([^"']+)["']/i)?.[1]
+    return src && /\/001a\/12\/f3\/(?:32884|81955|35075)\.js(?:[?#]|$)/.test(src) ? '' : tag
+  })
+}
+
 export function patchHeader(source, cssUrl, jsUrl, fontUrls = [], prepaintUrl) {
   const pattern = /<script\b[^>]*\bid="forum-local-loader"[^>]*>[\s\S]*?<\/script>/
   if (!pattern.test(source)) throw new Error('Managed JS loader is missing; refusing to replace HTML')
@@ -157,9 +165,9 @@ export async function publish() {
       styleChanged = true
       await saveEditor(style, 'form[content1]', patchStyle(originalStyle, cssUrl))
       headerChanged = true
-      await saveEditor(forms, 'form[o_html_header]', patchExtras(patchHeader(stripHeaderPluginCopies(originalHeader, legacyUrls), cssUrl, jsUrl, (manifest.criticalFonts || []).map(file => mapping[file]).filter(Boolean), extraUrls['forum-prepaint']), 'header', extraUrls))
+      await saveEditor(forms, 'form[o_html_header]', patchExtras(patchHeader(stripHeaderPluginCopies(stripBootScriptCopies(originalHeader), legacyUrls), cssUrl, jsUrl, (manifest.criticalFonts || []).map(file => mapping[file]).filter(Boolean), extraUrls['forum-prepaint']), 'header', extraUrls))
       footerChanged = true
-      await saveEditor(forms, 'form[o_html_footer]', patchExtras(patchManagerScript(patchPluginFooter(originalFooter, pluginUrls, { requireAll: true, legacyUrls, sourceHashes, scriptUrl: extraUrls['forum-background'] }), pluginUrls['character-manager'], sourceHashes['character-manager']), 'footer', extraUrls))
+      await saveEditor(forms, 'form[o_html_footer]', patchExtras(patchManagerScript(patchPluginFooter(stripBootScriptCopies(originalFooter), pluginUrls, { requireAll: true, legacyUrls, sourceHashes, scriptUrl: extraUrls['forum-background'] }), pluginUrls['character-manager'], sourceHashes['character-manager']), 'footer', extraUrls))
       const check = await context.newPage()
       await instrument(check)
       await check.setViewportSize({ width: 390, height: 844 })
@@ -176,7 +184,11 @@ export async function publish() {
       if (extrasErrors.length) throw new Error('Optional script execution failed')
       for (const id of ['forum-extras-bootstrap', 'forum-prepaint', 'forum-background']) {
         const url = extraUrls[id]
-        if (await check.locator(`script[src="${url}"]`).count() !== 1) throw new Error(`Expected exactly one external script for ${id}`)
+        const pathname = new URL(url).pathname
+        const scripts = await check.locator(`script[src*="${pathname}"]`).evaluateAll(nodes => nodes.map(node => node.src))
+        if (scripts.length !== 1 || scripts[0] !== url) {
+          throw new Error(`Expected one external script for ${id} at ${url}, found ${JSON.stringify(scripts)}`)
+        }
       }
       if (await check.locator('script[data-forum-extra="quote-avatars"]').count() !== 1 ||
           await check.locator('#html-footer script[data-forum-extra="quote-avatars"]').count()) {
