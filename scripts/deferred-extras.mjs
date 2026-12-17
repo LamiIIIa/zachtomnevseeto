@@ -194,7 +194,44 @@ function inlineRule(code) {
   if (/akatsukiQuestPageLoader/.test(code)) return 'posts'
   return null
 }
+function patchLegacyFloat(source) {
+  const legacy = /elm=document\.getElementsByTagName\("div"\)\s*for\(x in elm\) if\(elm\[x\]\.className=="post-content"\)[\s\S]*?\}\};(?=\s*\$\('#float'\)\.insertBefore)/g
+  return source.replace(legacy, () => `document.querySelectorAll('.post-content').forEach(function (post) {
+  const walker = document.createTreeWalker(post, NodeFilter.SHOW_TEXT);
+  const pairs = [], openings = [];
+  const tag = /\\[float=(left|right)\\]|\\[\\/float\\]/gi;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.parentElement.closest('pre, code, .code-box, script, style')) continue;
+    for (const match of node.data.matchAll(tag)) {
+      const marker = { node: node, start: match.index, end: match.index + match[0].length };
+      if (match[1]) openings.push({ ...marker, side: match[1].toLowerCase() });
+      else if (openings.length) pairs.push([openings.pop(), marker]);
+    }
+  }
+  // Process from the end so edits in a text node keep earlier offsets valid.
+  for (const [opening, closing] of pairs.reverse()) {
+    if (!post.contains(opening.node) || !post.contains(closing.node)) continue;
+    const range = document.createRange();
+    range.setStart(opening.node, opening.start);
+    range.setEnd(closing.node, closing.end);
+    const content = document.createRange();
+    content.setStart(opening.node, opening.end);
+    content.setEnd(closing.node, closing.start);
+    const fragment = content.cloneContents();
+    const wrapper = document.createElement('span');
+    wrapper.style.cssText = 'float:' + opening.side + ';margin:15px;text-align:' + opening.side + ';max-width:calc(100% - 30px)';
+    wrapper.append(fragment);
+    const quote = opening.node.parentElement.closest('.quote-box:not(.spoiler-box) > blockquote');
+    if (quote && quote.contains(closing.node)) quote.style.display = 'flow-root';
+    range.deleteContents();
+    range.insertNode(wrapper);
+  }
+});`)
+}
+
 export function patchExtras(source, section, urls = {}) {
+  if (section === 'footer') source = patchLegacyFloat(source)
   source = source.replace(/https:\/\/akatski-forum-app\.vercel\.app\/quests\/snow-pet\.js\?v=[1-8]\b/g,
     'https://akatski-forum-app.vercel.app/quests/snow-pet.js?v=9')
     .replace('const hosts=[url,backup,pages,proxy].filter(Boolean);', "const hosts=(id==='snow-pet'?[url,proxy]:[url,backup,pages,proxy]).filter(Boolean);")
