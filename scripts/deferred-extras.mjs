@@ -233,14 +233,25 @@ function patchLegacyFloat(source) {
 }
 
 function installImageFloatLayout() {
-  const selector = '.post-content p > :is(.forum-post-float, span[style*="float: right"], span[style*="float: left"], span[style*="float:right"], span[style*="float:left"]):has(img)';
+  const positionedQuotes = new WeakSet();
+  const imageFloat = ':is(.forum-post-float, span[style*="float: right"], span[style*="float: left"], span[style*="float:right"], span[style*="float:left"]):has(img)';
   function layout() {
     const paragraphs = new Map();
-    for (const float of document.querySelectorAll(selector)) {
+    for (const float of document.querySelectorAll('.post-content p > ' + imageFloat)) {
       if (float.closest('.post-sig, .code-box') || float.textContent.trim()) continue;
       const paragraph = float.parentElement;
       if (!paragraphs.has(paragraph)) paragraphs.set(paragraph, []);
       paragraphs.get(paragraph).push(float);
+    }
+    // MyBB ends the paragraph before a block quote; the float is its sibling.
+    const blockFloat = imageFloat + ':has(> .quote-box:not(.spoiler-box))';
+    for (const float of document.querySelectorAll('.post-content > ' + blockFloat + ', .post-content blockquote > ' + blockFloat)) {
+      if (positionedQuotes.has(float)) continue;
+      const paragraph = float.previousElementSibling;
+      if (paragraph?.matches('p') && paragraph.textContent.trim() && !paragraph.closest('.post-sig, .code-box')) {
+        paragraph.before(float);
+        positionedQuotes.add(float);
+      }
     }
     for (const [paragraph, floats] of paragraphs) {
       for (const float of floats.reverse()) {
