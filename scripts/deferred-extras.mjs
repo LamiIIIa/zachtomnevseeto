@@ -221,6 +221,7 @@ function patchLegacyFloat(source) {
     content.setEnd(closing.node, closing.start);
     const fragment = content.cloneContents();
     const wrapper = document.createElement('span');
+    wrapper.className = 'forum-post-float';
     wrapper.style.cssText = 'float:' + opening.side + ';margin:15px;text-align:' + opening.side + ';max-width:calc(100% - 30px)';
     wrapper.append(fragment);
     const quote = opening.node.parentElement.closest('.quote-box:not(.spoiler-box) > blockquote');

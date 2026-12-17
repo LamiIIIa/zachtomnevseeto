@@ -201,3 +201,27 @@ a.qc-post-link img {
     content: "visibility_off";
   }
 }
+
+/* Keep image floats inside the message so they cannot overlap the signature. */
+.post-content:has(:is(.forum-post-float, .afleft, .afright, span[style*="float: left"], span[style*="float: right"], span[style*="float:left"], span[style*="float:right"])) {
+  display: flow-root;
+}
+
+.post-content .afleft {
+  float: left;
+}
+
+.post-content .afright {
+  float: right;
+}
+
+.post-content :is(.forum-post-float, .afleft, .afright, span[style*="float: left"], span[style*="float: right"], span[style*="float:left"], span[style*="float:right"]):has(img) {
+  box-sizing: border-box;
+  max-width: 48% !important;
+  margin: 0.5em 0.75em !important;
+}
+
+.post-content :is(.forum-post-float, .afleft, .afright, span[style*="float: left"], span[style*="float: right"], span[style*="float:left"], span[style*="float:right"]) img {
+  max-width: 100% !important;
+  height: auto !important;
+}
