@@ -81,7 +81,9 @@ function installBackgroundPlugins() {
   check()
 }
 
-export function patchPluginFooter(source, urls, { requireAll = false, legacyUrls = {}, sourceHashes = {} } = {}) {
+export const backgroundSource = () => `(${installBackgroundPlugins.toString()})();`
+
+export function patchPluginFooter(source, urls, { requireAll = false, legacyUrls = {}, sourceHashes = {}, scriptUrl } = {}) {
   let updated = source.replace(/(?:\r?\n)?<!-- forum-background:start -->[\s\S]*?<!-- forum-background:end -->\s*/g, '')
   const preferred = new Set([...updated.matchAll(/data-forum-plugin=["']([^"']+)/g)].map(match => match[1]))
   for (const [id, file] of Object.entries(pluginSources)) {
@@ -109,7 +111,7 @@ export function patchPluginFooter(source, urls, { requireAll = false, legacyUrls
     if (requireAll && !found) throw new Error(`Managed plugin is missing: ${id}`)
   }
   return updated + `\n<!-- forum-background:start -->
-<script>(${installBackgroundPlugins.toString()})();</script>
+${scriptUrl ? `<script defer charset="utf-8" src="${scriptUrl}"></script>` : `<script>${backgroundSource()}</script>`}
 <!-- forum-background:end -->`
 }
 

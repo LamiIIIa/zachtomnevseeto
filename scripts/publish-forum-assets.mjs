@@ -19,7 +19,7 @@ export function patchStyle(source, cssUrl) {
   return source.replace(markers, `/* forum-local:start */\n@import url("${cssUrl}");\n/* forum-local:end */`)
 }
 
-export function patchHeader(source, cssUrl, jsUrl, fontUrls = []) {
+export function patchHeader(source, cssUrl, jsUrl, fontUrls = [], prepaintUrl) {
   const pattern = /<script\b[^>]*\bid="forum-local-loader"[^>]*>[\s\S]*?<\/script>/
   if (!pattern.test(source)) throw new Error('Managed JS loader is missing; refusing to replace HTML')
   // Regenerate the inline first-paint copy on every publication, from the repo.
@@ -28,7 +28,7 @@ export function patchHeader(source, cssUrl, jsUrl, fontUrls = []) {
     .replace(/<style\b[^>]*\bid="forum-early-render-style"[^>]*>[\s\S]*?<\/style>\s*/g, '')
     .replace(/<link\b[^>]*\bid="forum-style-hint"[^>]*>\s*/g, '')
   const updated = withoutOldPrepaint.replace(pattern, `<script id="forum-local-loader" src="${jsUrl}" charset="utf-8" data-forum-css="${cssUrl}" fetchpriority="high" defer></script>`)
-  return renderPrepaint(fontUrls) + `\n<link id="forum-style-hint" rel="preload" as="style" href="${cssUrl}" fetchpriority="high">\n` + updated
+  return renderPrepaint(fontUrls, prepaintUrl) + `\n<link id="forum-style-hint" rel="preload" as="style" href="${cssUrl}" fetchpriority="high">\n` + updated.trim()
 }
 
 export function rewriteAssets(css, mapping) {
@@ -135,8 +135,9 @@ export async function publish() {
     patchPluginFooter(originalFooter, placeholderPlugins, { requireAll: true })
     let mapping = await fileMapping(files)
     mapping = await upload(files, manifest.assets.map(asset => path.join(dir, asset.file)), mapping)
-    mapping = await upload(files, manifest.extras.map(extra => path.join(dir, extra.file)), mapping)
-    const extraUrls = Object.fromEntries(manifest.extras.map(extra => [extra.id, mapping[extra.file]]))
+    const uploadExtras = manifest.extras.filter(extra => !extra.fixedFile)
+    mapping = await upload(files, uploadExtras.map(extra => path.join(dir, extra.file)), mapping)
+    const extraUrls = Object.fromEntries(uploadExtras.map(extra => [extra.id, mapping[extra.file]]))
     const css = rewriteAssets(await readFile(path.join(dir, 'forum-local.css'), 'utf8'), mapping)
     const js = await readFile(path.join(dir, 'forum-local.js'), 'utf8')
     const cssName = `fd-style-${hash(css)}.css`, jsName = `fd-script-${hash(js)}.js`
@@ -148,16 +149,17 @@ export async function publish() {
     const pluginBackups = []
     let pluginPublication
     try {
-      pluginPublication = await updateManagedPlugins({ files, editor: pluginEditor, dir, manifest, footer: originalFooter, saveEditor, backups: pluginBackups })
+      pluginPublication = await updateManagedPlugins({ files, editor: pluginEditor, dir, manifest: { ...manifest, plugins: [...manifest.plugins, ...manifest.extras.filter(extra => extra.fixedFile)] }, footer: originalFooter, saveEditor, backups: pluginBackups })
       const pluginUrls = pluginPublication.urls
+      for (const extra of manifest.extras.filter(extra => extra.fixedFile)) extraUrls[extra.id] = pluginUrls[extra.id]
       const legacyUrls = Object.fromEntries(manifest.plugins.map(plugin => [plugin.id, pluginPublication.retired.filter(row => row.id === plugin.id).map(row => row.url)]))
       const sourceHashes = Object.fromEntries(manifest.plugins.map(plugin => [plugin.id, plugin.sourceHash]))
       styleChanged = true
       await saveEditor(style, 'form[content1]', patchStyle(originalStyle, cssUrl))
       headerChanged = true
-      await saveEditor(forms, 'form[o_html_header]', patchExtras(patchHeader(stripHeaderPluginCopies(originalHeader, legacyUrls), cssUrl, jsUrl, (manifest.criticalFonts || []).map(file => mapping[file]).filter(Boolean)), 'header', extraUrls))
+      await saveEditor(forms, 'form[o_html_header]', patchExtras(patchHeader(stripHeaderPluginCopies(originalHeader, legacyUrls), cssUrl, jsUrl, (manifest.criticalFonts || []).map(file => mapping[file]).filter(Boolean), extraUrls['forum-prepaint']), 'header', extraUrls))
       footerChanged = true
-      await saveEditor(forms, 'form[o_html_footer]', patchExtras(patchManagerScript(patchPluginFooter(originalFooter, pluginUrls, { requireAll: true, legacyUrls, sourceHashes }), pluginUrls['character-manager'], sourceHashes['character-manager']), 'footer', extraUrls))
+      await saveEditor(forms, 'form[o_html_footer]', patchExtras(patchManagerScript(patchPluginFooter(originalFooter, pluginUrls, { requireAll: true, legacyUrls, sourceHashes, scriptUrl: extraUrls['forum-background'] }), pluginUrls['character-manager'], sourceHashes['character-manager']), 'footer', extraUrls))
       const check = await context.newPage()
       await instrument(check)
       await check.setViewportSize({ width: 390, height: 844 })
@@ -172,6 +174,14 @@ export async function publish() {
       const extrasErrors = await check.evaluate(() => window.forumDeferredExtras.errors)
       console.log('Verified cold index timings, same CI runner/route filter: ' + JSON.stringify({ before: beforeTimings, after: afterTimings, extrasErrors }))
       if (extrasErrors.length) throw new Error('Optional script execution failed')
+      for (const id of ['forum-extras-bootstrap', 'forum-prepaint', 'forum-background']) {
+        const url = extraUrls[id]
+        if (await check.locator(`script[src="${url}"]`).count() !== 1) throw new Error(`Expected exactly one external script for ${id}`)
+      }
+      if (await check.locator('script[data-forum-extra="quote-avatars"]').count() !== 1 ||
+          await check.locator('#html-footer script[data-forum-extra="quote-avatars"]').count()) {
+        throw new Error('Expected one quote avatars connection in the header')
+      }
       const visible = await check.locator('#pun').evaluate(el => getComputedStyle(el).opacity !== '0')
       if (!visible) throw new Error('Forum remained hidden after publication')
       for (const width of [390, 1280]) {
@@ -189,6 +199,11 @@ export async function publish() {
       const topicErrors = await check.evaluate(() => window.forumDeferredExtras.errors)
       console.log('Verified topic extras: ' + JSON.stringify(topicErrors))
       if (topicErrors.length) throw new Error('Topic enhancements failed')
+      await check.locator('script[data-forum-extra-loaded="quote-avatars"]').waitFor({ state: 'attached', timeout: 15000 })
+      const quoteScripts = check.locator('script[src*="/45125.js"],script[src*="/77306.js"]')
+      if (await quoteScripts.count() !== 1 || await quoteScripts.getAttribute('src') !== extraUrls['quote-avatars']) {
+        throw new Error('Expected only the managed quote avatars script on the topic')
+      }
       if (await check.locator('#forum-tools').count()) throw new Error('Unexpected global tools on topic')
     } catch (error) {
       console.error('Publication verification failed before rollback:', error.message)

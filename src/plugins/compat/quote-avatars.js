@@ -148,9 +148,13 @@
       link.classList.add('with-ava');
     });
   }
-  if (window.forumDeferredExtras) window.forumDeferredExtras.onReady(prepareQuoteButtons);
-  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareQuoteButtons, {once:true});
-  else prepareQuoteButtons();
+  function initQuotes() {
+    prepareQuoteButtons();
+    window.setLinkAndAva();
+  }
+  if (window.forumDeferredExtras) window.forumDeferredExtras.onReady(initQuotes);
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initQuotes, {once:true});
+  else initQuotes();
   window.jQuery?.(document).on('pun_post', prepareQuoteButtons);
 
   document.addEventListener('forum-profile-masks:ready', function () { window.setLinkAndAva(); });

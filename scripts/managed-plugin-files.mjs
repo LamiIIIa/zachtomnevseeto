@@ -14,6 +14,11 @@ export async function managedFileRows(page) {
   })))
 }
 export function choosePluginFile(plugin, rows, footer) {
+  if (plugin.fixedFile) {
+    const row = rows.find(item => item.file === plugin.fixedFile)
+    if (!row) throw new Error(`Missing designated forum file: ${plugin.fixedFile}`)
+    return row
+  }
   if (plugin.id === 'character-manager' && /\/45688\.js(?:[?#"'])/.test(footer)) {
     const existing = rows.find(row => row.file === '45688.js')
     if (existing) return existing
@@ -91,6 +96,7 @@ export async function setTags(page, file, expected) {
 export async function labelManagedPlugins(page, publication) {
   let commentsChanged = false
   for (const plugin of publication.published) {
+    if (!plugin.tag) continue
     const input = page.locator(`input[name="comments[${plugin.file}]"]`)
     if (await input.inputValue() !== plugin.filename) { await input.fill(plugin.filename); commentsChanged = true }
     await setTags(page, plugin.file, [plugin.tag, 'GitHub'])

@@ -7,6 +7,7 @@ export const extraRules = {
   '74246': ['chronology-tabs', 'chronology'],
   '19286': ['application-generator', 'application'],
   '77306': ['quote-avatars', 'posts'],
+  '45125': ['quote-avatars', 'posts'],
   '86722': ['html-code-editor', 'editor'],
   '26102': ['code-selection', 'content'],
   '29572': ['profile-fields', 'masks'],
@@ -230,6 +231,9 @@ function patchLegacyFloat(source) {
 });`)
 }
 
+export const bootstrapSource = () => `(${criticalHints.toString()})();
+(${installDeferredExtras.toString()})();`
+
 export function patchExtras(source, section, urls = {}) {
   if (section === 'footer') source = patchLegacyFloat(source)
   source = source.replace(/https:\/\/akatski-forum-app\.vercel\.app\/quests\/snow-pet\.js\?v=[1-8]\b/g,
@@ -241,7 +245,8 @@ export function patchExtras(source, section, urls = {}) {
     .replace(/(script\.dataset\.questLoader=id;let executionTimeout;[\s\S]{0,500}?script\.onload=\(\)=>\{)(?!clearTimeout)/, '$1clearTimeout(executionTimeout);')
     .replace(/(script\.dataset\.questLoader=id;let executionTimeout;[\s\S]{0,1000}?script\.onerror=\(\)=>\{)(?!clearTimeout)/, '$1clearTimeout(executionTimeout);')
   const clean = source.replace(/(?:\r?\n)?<!-- forum-extras-bootstrap:start -->[\s\S]*?<!-- forum-extras-bootstrap:end -->\s*/g, '')
-  const patched = clean.replace(tokens, (whole, attrs, code) => {
+  const externalBootstrap = urls['forum-extras-bootstrap']
+  let patched = clean.replace(tokens, (whole, attrs, code) => {
     if (whole.startsWith('<!--')) return whole
     if (/^<img\b/i.test(whole)) {
       if (section !== 'footer') return whole
@@ -274,6 +279,9 @@ export function patchExtras(source, section, urls = {}) {
         item = { id: `${section}-inline-${createHash('sha256').update(code).digest('hex').slice(0, 16)}`, rule, code, attributes: {} }
       }
     }
+    if (externalBootstrap && (item.id === 'quote-avatars' ||
+      /\/(?:77306|45125)\.js(?:[?#]|$)/.test(item.src || '') ||
+      /^\s*(?:window\.)?setLinkAndAva\(\s*\)\s*;?\s*$/.test(item.code || ''))) return ''
     // The managed preview owns the toggle and cookie for every editor context.
     // Retire the old wrapper that replaces ParseContent with a no-op function.
     if (item.code && /setCookiePPrev\s*=/.test(item.code) && /window\.togglePreview/.test(item.code)) {
@@ -290,5 +298,16 @@ export function patchExtras(source, section, urls = {}) {
     })
     return additions.length ? `${patched}\n${additions.join('\n')}` : patched
   }
-  return `<!-- forum-extras-bootstrap:start -->\n<script>(${criticalHints.toString()})();\n(${installDeferredExtras.toString()})();</script>\n<!-- forum-extras-bootstrap:end -->\n` + patched
+  if (externalBootstrap && urls['quote-avatars']) {
+    const quote = { id: 'quote-avatars', rule: 'posts', src: urls['quote-avatars'], attributes: { charset: 'utf-8' } }
+    patched = patched.trimEnd() + `
+<script type="application/json" data-forum-extra="quote-avatars">${JSON.stringify(quote)}</script>`
+  }
+  const bootstrap = externalBootstrap
+    ? `<script charset="utf-8" src="${externalBootstrap}"></script>`
+    : `<script>${bootstrapSource()}</script>`
+  return `<!-- forum-extras-bootstrap:start -->
+${bootstrap}
+<!-- forum-extras-bootstrap:end -->
+` + patched
 }

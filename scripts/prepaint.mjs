@@ -133,7 +133,11 @@ const css = `
 .post-author .pa-fld5,#viewprofile #pa-fld5 {display:none!important;}
 `
 
-export function renderPrepaint(fontUrls = []) {
+export const prepaintSource = () => `(${installVoteSpoilerPrepaint.toString()})();
+(${installTextPrepaint.toString()})();
+(${installPrepaint.toString()})();`
+
+export function renderPrepaint(fontUrls = [], scriptUrl) {
   const fonts = [...new Set(fontUrls)].map(url => `<link data-forum-text-font rel="preload" as="font" type="font/woff2" crossorigin="anonymous" fetchpriority="high" href="${url.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`).join('\n')
-  return `<!-- forum-prepaint:start -->\n${fonts}\n<style id="forum-prepaint-style">${css}</style>\n<script>(${installVoteSpoilerPrepaint.toString()})();\n(${installTextPrepaint.toString()})();\n(${installPrepaint.toString()})();</script>\n<!-- forum-prepaint:end -->`
+  return `<!-- forum-prepaint:start -->\n${fonts}\n<style id="forum-prepaint-style">${css}</style>\n${scriptUrl ? `<script charset="utf-8" src="${scriptUrl}"></script>` : `<script>${prepaintSource()}</script>`}\n<!-- forum-prepaint:end -->`
 }

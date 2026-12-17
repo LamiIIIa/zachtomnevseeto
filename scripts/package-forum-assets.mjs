@@ -6,6 +6,9 @@ import postcss from 'postcss'
 import valueParser from 'postcss-value-parser'
 import { pluginDefinitions, pluginContentHash } from './plugin-config.mjs'
 import { preparePlugin } from './prepare-plugins.mjs'
+import { bootstrapSource } from './deferred-extras.mjs'
+import { prepaintSource } from './prepaint.mjs'
+import { backgroundSource } from './background-plugins.mjs'
 
 const FORUM_HOSTS = new Set(['forumstatic.ru', 'forumavatars.ru', 'upforme.ru'])
 const cache = new Map()
@@ -159,12 +162,23 @@ export async function packageAssets(dir = 'dist') {
   }
   const extras = []
   const postStats = new Set(['post-stats-profile', 'post-stats-submit']);
+  const fixedExtras = [
+    ['forum-extras-bootstrap', '32884.js', bootstrapSource()],
+    ['forum-prepaint', '81955.js', prepaintSource()],
+    ['forum-background', '35075.js', backgroundSource()],
+  ]
+  for (const [id, fixedFile, code] of fixedExtras) {
+    const source = code.replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+    const file = id + '.js'
+    await writeFile(path.join(out, file), source)
+    extras.push({ id, fixedFile, file, filename: file, bytes: Buffer.byteLength(source) })
+  }
   for (const id of ['quote-avatars', 'post-preview', 'profile-masks', 'post-font-size', 'lottery-results', 'lottery', ...postStats]) {
     const source = (await readFile(`src/plugins/compat/${id}.js`, 'utf8'))
       .replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
     const file = `${postStats.has(id) ? '' : 'fd-extra-'}${id}-${createHash('sha256').update(source).digest('hex').slice(0, 20)}.js`
     await writeFile(path.join(out, file), source)
-    extras.push({ id, file, bytes: Buffer.byteLength(source), ...(postStats.has(id) ? { tags: ['GitHub', 'Дизайн', 'Скрипты', 'Постосчиталка'] } : {}) })
+    extras.push({ id, file, bytes: Buffer.byteLength(source), ...(id === 'quote-avatars' ? {fixedFile: '45125.js', filename: 'quote-avatars.js'} : {}), ...(postStats.has(id) ? { tags: ['GitHub', 'Дизайн', 'Скрипты', 'Постосчиталка'] } : {}) })
   }
   const criticalFonts = [];
   postcss.parse(bundled).walkAtRules('font-face', rule => {
