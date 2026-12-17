@@ -68,13 +68,15 @@ export function initQuoteSelection(root = document) {
 
     const quoteArguments = href.match(/quote\('(.+?)'\s*,\s*(\d+)\)/);
 
-    if (!quoteArguments || typeof window.insert !== "function") {
+    const author = window.forumQuoteAuthor?.(post);
+
+    if ((!author && !quoteArguments) || typeof window.insert !== "function") {
       return;
     }
 
     event.preventDefault();
 
-    const quoteAuthorData = quoteArguments[1];
+    const quoteAuthorData = author || quoteArguments[1];
 
     window.insert(
       `[quote="${quoteAuthorData}"]${selected.text}[/quote]\n`

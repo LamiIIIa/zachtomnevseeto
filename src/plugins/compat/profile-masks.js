@@ -297,6 +297,7 @@ const hvScriptSet = {
         }
         appliedPosts.set(current.element, current.text.innerHTML);
       }
+      if (Object.keys(changedPosts).length) document.dispatchEvent(new Event('forum-profile-masks:ready'));
     }
 
     function hideTags() {
