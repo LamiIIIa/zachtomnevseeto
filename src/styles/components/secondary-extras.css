@@ -45,6 +45,28 @@
   }
 }
 
+.punbb .post-content .quote-box.fd-float-image-quote:not(.spoiler-box) {
+  min-height: 0 !important;
+  padding: 16px;
+}
+
+.punbb .quote-box.fd-float-image-quote:not(.spoiler-box) > blockquote {
+  margin: 0 !important;
+  padding: 0;
+  text-align: center;
+}
+
+.punbb .quote-box.fd-float-image-quote:not(.spoiler-box) > blockquote > p {
+  margin: 0;
+  line-height: 0;
+  text-indent: 0;
+}
+
+.punbb .quote-box.fd-float-image-quote:not(.spoiler-box) > blockquote img {
+  display: block;
+  margin: 0 auto;
+}
+
 .punbb .quote-box:not(.spoiler-box) > cite {
   position: absolute;
   top: 5px;

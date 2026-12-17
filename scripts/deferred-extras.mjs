@@ -246,6 +246,11 @@ function installImageFloatLayout() {
     // MyBB ends the paragraph before a block quote; the float is its sibling.
     const blockFloat = imageFloat + ':has(> .quote-box:not(.spoiler-box))';
     for (const float of document.querySelectorAll('.post-content > ' + blockFloat + ', .post-content blockquote > ' + blockFloat)) {
+      const quote = float.querySelector(':scope > .quote-box:not(.spoiler-box)');
+      const body = quote?.querySelector(':scope > blockquote');
+      if (body && !quote.querySelector(':scope > cite') && !body.textContent.trim() && body.querySelectorAll('img').length === 1) {
+        quote.classList.add('fd-float-image-quote');
+      }
       if (positionedQuotes.has(float)) continue;
       const paragraph = float.previousElementSibling;
       if (paragraph?.matches('p') && paragraph.textContent.trim() && !paragraph.closest('.post-sig, .code-box')) {
