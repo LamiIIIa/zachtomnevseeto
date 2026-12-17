@@ -133,6 +133,16 @@
     });
   };
 
+  function prepareQuoteButtons() {
+    document.querySelectorAll('.post .pl-quote > a[href^="javascript:quote"]').forEach(link => {
+      link.classList.add('with-ava');
+    });
+  }
+  if (window.forumDeferredExtras) window.forumDeferredExtras.onReady(prepareQuoteButtons);
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepareQuoteButtons, {once:true});
+  else prepareQuoteButtons();
+  window.jQuery?.(document).on('pun_post', prepareQuoteButtons);
+
   document.addEventListener('forum-profile-masks:ready', function () { window.setLinkAndAva(); });
 
   document.addEventListener('click', function (event) {
