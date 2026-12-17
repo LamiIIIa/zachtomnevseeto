@@ -232,8 +232,31 @@ function patchLegacyFloat(source) {
 });`)
 }
 
+function installImageFloatLayout() {
+  const selector = '.post-content p > :is(.forum-post-float, span[style*="float: right"], span[style*="float: left"], span[style*="float:right"], span[style*="float:left"]):has(img)';
+  function layout() {
+    const paragraphs = new Map();
+    for (const float of document.querySelectorAll(selector)) {
+      if (float.closest('.post-sig, .code-box') || float.textContent.trim()) continue;
+      const paragraph = float.parentElement;
+      if (!paragraphs.has(paragraph)) paragraphs.set(paragraph, []);
+      paragraphs.get(paragraph).push(float);
+    }
+    for (const [paragraph, floats] of paragraphs) {
+      for (const float of floats.reverse()) {
+        if (paragraph.firstChild !== float) paragraph.prepend(float);
+      }
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', layout, { once: true });
+  else layout();
+  document.addEventListener('forum-extras:ready', layout);
+  window.jQuery?.(document).on('pun_post', layout);
+}
+
 export const bootstrapSource = () => `(${criticalHints.toString()})();
-(${installDeferredExtras.toString()})();`
+(${installDeferredExtras.toString()})();
+(${installImageFloatLayout.toString()})();`
 
 export function patchExtras(source, section, urls = {}) {
   if (section === 'footer') source = patchLegacyFloat(source)

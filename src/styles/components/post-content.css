@@ -205,6 +205,7 @@ a.qc-post-link img {
 /* Keep image floats inside the message so they cannot overlap the signature. */
 .post-content:has(:is(.forum-post-float, .afleft, .afright, span[style*="float: left"], span[style*="float: right"], span[style*="float:left"], span[style*="float:right"])) {
   display: flow-root;
+  overflow-wrap: anywhere;
 }
 
 .post-content > .post-sig {
