@@ -8,6 +8,7 @@ import { renderPrepaint } from './prepaint.mjs'
 import { patchPluginFooter, stripHeaderPluginCopies } from './background-plugins.mjs'
 import { patchExtras } from './deferred-extras.mjs'
 import { auditDesignFiles } from './design-file-audit.mjs'
+import { describeHtmlSections, stripGeneratedSectionComments } from './html-section-comments.mjs'
 import { updateManagedPlugins, labelManagedPlugins, restoreManagedPlugins, managedFileRows, setTags } from './managed-plugin-files.mjs'
 
 const origin = 'https://akatsukigood.forum.cool'
@@ -129,6 +130,9 @@ export async function publish() {
     const originalStyle = await readEditor(style, 'form[content1]')
     const originalHeader = await readEditor(forms, 'form[o_html_header]')
     const originalFooter = await readEditor(forms, 'form[o_html_footer]')
+    // Start from the administrator's current HTML, including manual cleanup.
+    const headerSource = stripGeneratedSectionComments(originalHeader)
+    const footerSource = stripGeneratedSectionComments(originalFooter)
     const baseline = await context.newPage()
     await instrument(baseline)
     await baseline.setViewportSize({ width: 390, height: 844 })
@@ -165,9 +169,9 @@ export async function publish() {
       styleChanged = true
       await saveEditor(style, 'form[content1]', patchStyle(originalStyle, cssUrl))
       headerChanged = true
-      await saveEditor(forms, 'form[o_html_header]', patchExtras(patchHeader(stripHeaderPluginCopies(stripBootScriptCopies(originalHeader), legacyUrls), cssUrl, jsUrl, (manifest.criticalFonts || []).map(file => mapping[file]).filter(Boolean), extraUrls['forum-prepaint']), 'header', extraUrls))
+      await saveEditor(forms, 'form[o_html_header]', describeHtmlSections(patchExtras(patchHeader(stripHeaderPluginCopies(stripBootScriptCopies(headerSource), legacyUrls), cssUrl, jsUrl, (manifest.criticalFonts || []).map(file => mapping[file]).filter(Boolean), extraUrls['forum-prepaint']), 'header', extraUrls)))
       footerChanged = true
-      await saveEditor(forms, 'form[o_html_footer]', patchExtras(patchManagerScript(patchPluginFooter(stripBootScriptCopies(originalFooter), pluginUrls, { requireAll: true, legacyUrls, sourceHashes, scriptUrl: extraUrls['forum-background'] }), pluginUrls['character-manager'], sourceHashes['character-manager']), 'footer', extraUrls))
+      await saveEditor(forms, 'form[o_html_footer]', describeHtmlSections(patchExtras(patchManagerScript(patchPluginFooter(stripBootScriptCopies(footerSource), pluginUrls, { requireAll: true, legacyUrls, sourceHashes, scriptUrl: extraUrls['forum-background'] }), pluginUrls['character-manager'], sourceHashes['character-manager']), 'footer', extraUrls)))
       const check = await context.newPage()
       await instrument(check)
       await check.setViewportSize({ width: 390, height: 844 })
