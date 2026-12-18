@@ -274,23 +274,33 @@ function installPostPermalinks() {
   if (window.forumPostPermalinks) return;
   window.forumPostPermalinks = true;
   const selector = '.post h3 strong, .post h3 a.permalink';
+  const desktop = window.matchMedia('(hover: hover) and (pointer: fine)');
   function prepare() {
+    if (!desktop.matches) return;
     for (const element of document.querySelectorAll(selector)) {
       element.style.cursor = 'pointer';
-      element.title = '\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043f\u0435\u0440\u043c\u0430\u043b\u0438\u043d\u043a';
+      element.title = '\u0414\u0432\u043e\u0439\u043d\u043e\u0439 \u043a\u043b\u0438\u043a: \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043f\u0435\u0440\u043c\u0430\u043b\u0438\u043d\u043a';
     }
   }
   async function copy(url) {
     try {
       await navigator.clipboard.writeText(url);
-      alert('\u0421\u0441\u044b\u043b\u043a\u0430 \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u0430!');
     } catch {
-      prompt('\u0421\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u043f\u043e\u0441\u0442', url);
+      const field = document.createElement('textarea');
+      field.value = url;
+      field.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(field);
+      field.select();
+      try { document.execCommand('copy'); } finally { field.remove(); }
     }
   }
   document.addEventListener('click', event => {
+    if (!desktop.matches || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (event.target.closest?.('.post h3 a.permalink')) event.preventDefault();
+  }, true);
+  document.addEventListener('dblclick', event => {
     const element = event.target.closest?.(selector);
-    if (!element || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!desktop.matches || !element || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const post = element.closest('.post');
     const pid = post.id.match(/^p(\d+)$/)?.[1] || post.querySelector('h3 a.permalink')?.hash.match(/^#p(\d+)$/)?.[1];
     if (!pid) return;
