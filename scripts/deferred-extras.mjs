@@ -270,9 +270,43 @@ function installImageFloatLayout() {
   window.jQuery?.(document).on('pun_post', layout);
 }
 
+function installPostPermalinks() {
+  if (window.forumPostPermalinks) return;
+  window.forumPostPermalinks = true;
+  const selector = '.post h3 strong, .post h3 a.permalink';
+  function prepare() {
+    for (const element of document.querySelectorAll(selector)) {
+      element.style.cursor = 'pointer';
+      element.title = '\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043f\u0435\u0440\u043c\u0430\u043b\u0438\u043d\u043a';
+    }
+  }
+  async function copy(url) {
+    try {
+      await navigator.clipboard.writeText(url);
+      alert('\u0421\u0441\u044b\u043b\u043a\u0430 \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u0430!');
+    } catch {
+      prompt('\u0421\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u043f\u043e\u0441\u0442', url);
+    }
+  }
+  document.addEventListener('click', event => {
+    const element = event.target.closest?.(selector);
+    if (!element || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const post = element.closest('.post');
+    const pid = post.id.match(/^p(\d+)$/)?.[1] || post.querySelector('h3 a.permalink')?.hash.match(/^#p(\d+)$/)?.[1];
+    if (!pid) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    copy(location.origin + '/viewtopic.php?pid=' + pid + '#p' + pid);
+  }, true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepare, { once: true });
+  else prepare();
+  document.addEventListener('forum-extras:ready', prepare);
+}
+
 export const bootstrapSource = () => `(${criticalHints.toString()})();
 (${installDeferredExtras.toString()})();
-(${installImageFloatLayout.toString()})();`
+(${installImageFloatLayout.toString()})();
+(${installPostPermalinks.toString()})();`
 
 export function patchExtras(source, section, urls = {}) {
   if (section === 'footer') source = patchLegacyFloat(source)
@@ -308,6 +342,7 @@ export function patchExtras(source, section, urls = {}) {
     else {
       const src = attrs.match(/\bsrc=["']([^"']+)["']/i)?.[1]
       if (src) {
+        if (/\/10126\.js(?:[?#]|$)/i.test(src)) return ''
         const file = src.match(/\/files\/[\da-f/]+\/(\d+)\.js(?:[?#]|$)/i)?.[1]
         const rule = extraRules[file] || (/^https:\/\/akatski-forum-app\.vercel\.app\/lottery-results\.js(?:[?#]|$)/.test(src) ? ['lottery-results', 'lottery-results'] : null)
         if (!rule) return whole
