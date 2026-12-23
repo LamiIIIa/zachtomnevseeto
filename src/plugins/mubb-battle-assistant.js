@@ -1,6 +1,162 @@
-// mubb-battle-assistant ver 76
+// mubb-battle-assistant ver 79
 (function () {
   'use strict';
+/* TECHNIQUE_TAGS_START */
+function akatsukiTechniqueTags() {
+  const host = globalThis;
+  if (host.AkatsukiTechniqueTagsV3) return host.AkatsukiTechniqueTagsV3;
+  const categories = [
+    ['\u0414\u0435\u0440\u0435\u0432\u043d\u044f', '\u0422\u0435\u0445\u043d\u0438\u043a\u0438 \u0434\u0435\u0440\u0435\u0432\u043d\u0438', '\u0421\u0432\u043e\u0431\u043e\u0434\u043d\u043e'],
+    ['\u0414\u043e\u0441\u0442\u0443\u043f', '\u0414\u043e\u0441\u0442\u0443\u043f\u043d\u043e\u0441\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u043a\u0438', '\u0421\u0432\u043e\u0431\u043e\u0434\u043d\u043e'],
+    ['\u041e\u0442\u043a\u0440\u044b\u0442\u043e\u0441\u0442\u044c', '\u041e\u0442\u043a\u0440\u044b\u0442\u043e\u0441\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u043a\u0438', '\u0412\u0441\u0435\u043c'],
+    ['\u041a\u043b\u0430\u0441\u0441', '\u041a\u043b\u0430\u0441\u0441\u0438\u0444\u0438\u043a\u0430\u0442\u043e\u0440 \u0442\u0435\u0445\u043d\u0438\u043a\u0438']
+  ];
+  const decoration = '.lastedit,.post-sig,.signature,.post-signature,.spoiler-box,.code-box,blockquote,script,style';
+  const heading = /^\u0420\u0430\u0437\u043c\u0435\u0442\u043a\u0430 \u0442\u0435\u0445\u043d\u0438\u043a \u00b7 \u0440\u0430\u043d\u0433 ([EDCBAS]) \u00b7 \u0447\u0430\u0441\u0442\u044c ([1-9]\d*)$/;
+  const cache = new Map();
+  const normalize = text => String(text || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru').replace(/\u0451/g, '\u0435');
+  const split = text => String(text || '').split(/\n|,\s*(?=[^,:\n]+:)/).map(tag => tag.trim()).filter(Boolean);
+  const pairs = text => split(text).map(tag => /^([^:]+):\s*(.+)$/.exec(tag)).filter(Boolean)
+    .map(match => ({ key: normalize(match[1]), label: match[1].trim(), value: match[2].trim() }));
+
+  function readPage(doc, url, index) {
+    if (!doc.querySelector('.post-content')) throw Error('\u0422\u0435\u043c\u0430 \u0440\u0430\u0437\u043c\u0435\u0442\u043a\u0438 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0430.');
+    for (const content of doc.querySelectorAll('.post-content')) {
+      const titles = Array.from(content.querySelectorAll('b,strong')).filter(node =>
+        !node.closest(decoration) && heading.test(node.textContent.trim()));
+      if (!titles.length) continue;
+      const links = [];
+      for (const link of content.querySelectorAll('a[href*="#p"]')) {
+        if (link.closest(decoration)) continue;
+        const title = titles.findLast(node => node.compareDocumentPosition(link) & 4);
+        if (!title) continue;
+        const [, rank] = heading.exec(title.textContent.trim());
+        const topic = 74 + 'EDCBAS'.indexOf(rank);
+        const target = new URL(link.getAttribute('href'), url);
+        if (target.origin === url.origin && target.pathname === '/viewtopic.php' &&
+            target.searchParams.get('id') === String(topic) && /^#p\d+$/.test(target.hash)) {
+          links.push({ link, id: target.hash.slice(2), title });
+        }
+      }
+      links.forEach(({ link, id, title }, offset) => {
+        const cell = link.closest('td');
+        const nextCell = cell?.nextElementSibling;
+        let block;
+        if (nextCell?.matches('td')) {
+          block = nextCell.cloneNode(true);
+        } else {
+          const range = doc.createRange();
+          range.setStartAfter(link);
+          const next = links[offset + 1];
+          if (next?.title === title) range.setEndBefore(next.link);
+          else {
+            const nextTitle = titles[titles.indexOf(title) + 1];
+            if (nextTitle) range.setEndBefore(nextTitle);
+            else range.setEnd(content, content.childNodes.length);
+          }
+          block = range.cloneContents();
+        }
+        for (const node of block.querySelectorAll(decoration)) node.remove();
+        const tags = pairs(block.textContent.replace(/\s+/g, ' ').trim());
+        if (tags.length) index.set(id, tags);
+      });
+    }
+  }
+
+  function load(base, loader, force = false) {
+    const url = new URL('/viewtopic.php', base);
+    const id = String(host.AKATSUKI_TECHNIQUE_TAG_EDITOR?.topicId || 565);
+    url.searchParams.set('id', id);
+    const key = url.href;
+    const previous = cache.get(key);
+    if (previous?.pending || (!force && previous?.expires > Date.now())) return previous.promise;
+    const state = { pending: true };
+    state.promise = (async () => {
+      const pages = new Set([1]);
+      const index = new Map();
+      for (const page of pages) {
+        const target = new URL(url);
+        if (page > 1) target.searchParams.set('p', String(page));
+        const doc = await loader(target.href, force);
+        readPage(doc, target, index);
+        for (const link of doc.querySelectorAll('.pagelink a[href], .pagination a[href]')) {
+          const next = new URL(link.getAttribute('href'), target);
+          const number = Number(next.searchParams.get('p') || 1);
+          if (next.origin === url.origin && next.pathname === url.pathname &&
+              next.searchParams.get('id') === id && Number.isSafeInteger(number) && number > 0) pages.add(number);
+        }
+      }
+      state.expires = Date.now() + 300000;
+      return index;
+    })().catch(error => {
+      cache.delete(key);
+      throw error;
+    }).finally(() => { state.pending = false; });
+    cache.set(key, state);
+    return state.promise;
+  }
+
+  function values(index, id, category) {
+    if (!index) return [];
+    const key = normalize(category);
+    const tags = (index.get(String(id)) || []).filter(tag => tag.key === key).map(tag => tag.value);
+    const fallback = categories.find(([name]) => normalize(name) === key)?.[2];
+    return tags.length || !fallback ? tags : [fallback];
+  }
+
+  function formatTags(entries) {
+    const tags = entries.map(tag => {
+      const category = categories.find(([name]) => normalize(name) === tag.key);
+      return (category?.[0] || tag.label) + ': ' + tag.value;
+    });
+    const defaults = categories.filter(([name, , fallback]) => fallback && !entries.some(tag => tag.key === normalize(name)))
+      .map(([name, , fallback]) => name + ': ' + fallback);
+    return [...defaults, ...tags].join(' \u00b7 ');
+  }
+
+  function summary(index, id) {
+    return index ? formatTags(index.get(String(id)) || []) : '';
+  }
+
+  function filters(container, index, ids, previous = {}) {
+    for (const [category, label] of categories) {
+      const select = document.createElement('select');
+      select.dataset.akTechniqueTag = category;
+      select.setAttribute('aria-label', label);
+      select.add(new Option(label, ''));
+      const choices = new Map();
+      for (const id of ids) for (const value of values(index, id, category)) choices.set(normalize(value), value);
+      for (const [key, value] of Array.from(choices).sort((a, b) => a[1].localeCompare(b[1], 'ru'))) select.add(new Option(value, key));
+      select.value = previous[category] || '';
+      if (select.selectedIndex < 0) select.selectedIndex = 0;
+      select.disabled = !index;
+      container.append(select);
+    }
+  }
+
+  function selections(container) {
+    return Object.fromEntries(Array.from(container.querySelectorAll('[data-ak-technique-tag]'),
+      select => [select.dataset.akTechniqueTag, select.value]));
+  }
+
+  function matches(index, id, selected) {
+    return Object.entries(selected).every(([category, expected]) =>
+      !expected || values(index, id, category).some(value => normalize(value) === expected));
+  }
+
+  function appendSummary(container, index, id) {
+    const text = summary(index, id);
+    if (!text || !container) return;
+    const row = container.ownerDocument.createElement('p');
+    row.className = 'ak-technique-tags';
+    row.style.cssText = 'margin:.5em 0;overflow-wrap:anywhere';
+    row.textContent = text;
+    container.prepend(row);
+  }
+
+  return host.AkatsukiTechniqueTagsV3 = { load, normalize, split, summary, draftSummary: value => formatTags(pairs(value)), filters, selections, matches, appendSummary, invalidate: () => cache.clear() };
+}
+/* TECHNIQUE_TAGS_END */
 /* CHARACTER_TEMPLATE_START */
 /* Shared personal-case template adapter. No network calls. */
 function akcmLegacyCode(raw) {
@@ -2081,6 +2237,9 @@ function npcHtmlCode(node) {
   }
 
   function actionTurnLimitError(action) {
+    if (action.techniquePowerBoost && techniquePowerBoostTurnsAgo(action.techniqueUseKey) < 3) {
+      return '\u041c\u043e\u0449\u043d\u043e\u0441\u0442\u044c \u044d\u0442\u043e\u0439 \u0442\u0435\u0445\u043d\u0438\u043a\u0438 \u043c\u043e\u0436\u043d\u043e \u0443\u0432\u0435\u043b\u0438\u0447\u0438\u0432\u0430\u0442\u044c \u043d\u0435 \u0447\u0430\u0449\u0435 \u043e\u0434\u043d\u043e\u0433\u043e \u0440\u0430\u0437\u0430 \u0432 \u0442\u0440\u0438 \u0445\u043e\u0434\u0430.';
+    }
     if (action.oncePerTurnKey && state.actions.some(function (item) { return item.oncePerTurnKey === action.oncePerTurnKey; })) {
       return '\u042d\u0442\u0443 \u0441\u043f\u043e\u0441\u043e\u0431\u043d\u043e\u0441\u0442\u044c \u043c\u043e\u0436\u043d\u043e \u0430\u043a\u0442\u0438\u0432\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0442\u043e\u043b\u044c\u043a\u043e \u043e\u0434\u0438\u043d \u0440\u0430\u0437 \u0437\u0430 \u0445\u043e\u0434.';
     }
@@ -2885,20 +3044,31 @@ function npcHtmlCode(node) {
 
   function techniqueChakraBoostLimit(item, mode) {
     if (!item || !item.detail || ['D', 'C', 'B', 'A'].indexOf(item.rank) === -1) return 0;
+    if (mode !== 'attack' && mode !== 'defense') return 0;
     var category = techniqueCategory(item.detail);
     if ((mode === 'attack' && !category.attack) || (mode === 'defense' && !category.defense)) return 0;
     if (normalize((item.detail.block || '') + ' ' + (item.detail.effect || '')).indexOf('\u0442\u0430\u0439\u0434\u0437\u044e\u0446\u0443') !== -1) return 0;
-    var generalCost = Number(techniqueChakraCost(item.detail.chakra).general || 0);
+    var generalCost = Math.min(WEAKEN_RANK_VALUES[item.rank][1], Number(techniqueChakraCost(item.detail.chakra).general || 0));
     return Math.max(0, Math.floor(generalCost / 2) * 2);
+  }
+
+  function techniquePowerBoostTurnsAgo(key) {
+    if (state.actions.some(function (action) { return action.techniquePowerBoost && action.techniqueUseKey === key; })) return 0;
+    var combat = combatState();
+    var history = combat && combat.techniquePowerBoosts || {};
+    return history[key] === undefined ? 3 : history[key];
   }
 
   function techniqueChakraBoostFields(item, mode) {
     var limit = techniqueChakraBoostLimit(item, mode);
     if (!limit) return '';
+    var turns = techniquePowerBoostTurnsAgo('technique:' + item.postId);
+    if (turns < 3) return '<p class="aba-note">\u0423\u0432\u0435\u043b\u0438\u0447\u0435\u043d\u0438\u0435 \u043c\u043e\u0449\u043d\u043e\u0441\u0442\u0438 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e \u0447\u0435\u0440\u0435\u0437 ' + (3 - turns) + ' \u0445\u043e\u0434(\u0430).</p>';
     var target = mode === 'defense' ? '\u0417\u0430\u0449\u0438\u0442\u0435' : '\u0443\u0440\u043e\u043d\u0443';
     var options = [];
+    var focused = techniqueChakraCost(item.detail.chakra).focused;
     for (var chakra = 2; chakra <= limit; chakra += 2) {
-      options.push('<option value="' + chakra + '">' + chakra + ' \u0447\u0430\u043a\u0440\u044b \u00b7 +' + (chakra * 10) + ' \u043a ' + target + '</option>');
+      options.push('<option value="' + chakra + '">' + focused + '/' + chakra + ' \u0447\u0430\u043a\u0440\u044b \u00b7 +' + (chakra * 10) + ' \u043a ' + target + '</option>');
     }
     return '<div class="aba-tech-boost"><label class="aba-check"><input type="checkbox" data-field="tech-chakra-boost"><span>\u0423\u0441\u0438\u043b\u0438\u0442\u044c \u0442\u0435\u0445\u043d\u0438\u043a\u0443 \u0447\u0430\u043a\u0440\u043e\u0439: 2 \u0447\u0430\u043a\u0440\u044b = +20 \u043a ' + target + '</span></label><label class="aba-tech-boost-fields" hidden>\u0414\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u0430\u044f \u0447\u0430\u043a\u0440\u0430<select data-field="tech-chakra-boost-value">' + options.join('') + '</select></label></div>';
   }
@@ -2912,7 +3082,7 @@ function npcHtmlCode(node) {
     var limit = techniqueChakraBoostLimit(item, mode);
     var value = enabled ? Number((editor.querySelector('[data-field="tech-chakra-boost-value"]') || {}).value || 0) : 0;
     value = Math.max(0, Math.min(limit, Math.floor(value / 2) * 2));
-    return { chakra: value, bonus: isGenjutsu(item) ? 0 : value * 10, target: isGenjutsu(item) ? 'effect' : mode === 'defense' ? 'defense' : 'damage' };
+    return { chakra: value, focused: value ? techniqueChakraCost(item.detail.chakra).focused : 0, bonus: isGenjutsu(item) ? 0 : value * 10, target: isGenjutsu(item) ? 'effect' : mode === 'defense' ? 'defense' : 'damage' };
   }
 
   function techniqueWeakeningRules(item) {
@@ -4081,7 +4251,7 @@ function npcHtmlCode(node) {
     if (mode === 'attack') code += '; ' + check.label + ': ' + (check.value + conditions.accuracy);
     if (conditions.text) code += '; ' + conditions.text;
     if (conditions.targetDodgePenalty) code += '; \u0438\u0442\u043e\u0433\u043e\u0432\u044b\u0439 \u0448\u0442\u0440\u0430\u0444 \u043a \u0443\u043a\u043b\u043e\u043d\u0435\u043d\u0438\u044e \u0446\u0435\u043b\u0438: \u2212' + conditions.targetDodgePenalty;
-    if (boost.chakra) code += '; \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u0447\u0430\u043a\u0440\u043e\u0439: +' + boost.bonus;
+    if (boost.chakra) code += '; \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u0447\u0430\u043a\u0440\u043e\u0439: +' + boost.bonus + '; \u0434\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u0440\u0430\u0441\u0445\u043e\u0434 \u0447\u0430\u043a\u0440\u044b: ' + boost.focused + '/' + boost.chakra;
     var notes = calculation.notes.filter(function (note) { return !/^\u043e\u0436\u043e\u0433:/.test(note); });
     if (mode === 'attack' && techniqueRuleProfile(item, mode).fire && /^\d+$/.test(powerText)) {
       notes.push('\u043e\u0436\u043e\u0433: ' + combatRound(power * 0.1) + ' \u0443\u0440\u043e\u043d\u0430 \u0432 \u0445\u043e\u0434, 3 \u0445\u043e\u0434\u0430');
@@ -4090,7 +4260,7 @@ function npcHtmlCode(node) {
     if (combination) code += '; \u043a\u043e\u043c\u0431\u0438\u043d\u0430\u0446\u0438\u044f \u0441 \u00ab' + combination.summary + '\u00bb';
     var key = 'technique:' + item.postId;
     var action = { label: labels[mode], summary: item.name, code: code, link: item.url, od: 0, ot: 0,
-      chakraSpend: boost.chakra, techniqueUseKey: key, techniqueTurnLimit: techniqueTurnLimit(item.detail),
+      chakraSpend: boost.chakra, focusedChakraSpend: boost.focused || 0, techniquePowerBoost: !!boost.chakra, techniqueUseKey: key, techniqueTurnLimit: techniqueTurnLimit(item.detail),
       continuedTechniqueKey: key, effectiveRank: rank, combinationAction: combination,
       attackFocus: mode === 'attack', counterAttack: mode === 'attack' && !!combatState().counterAttack };
     if (mode === 'attack') attachCriticalAction(action, 'technique', {}, item.detail, power, 1, conditions);
@@ -4161,6 +4331,10 @@ function npcHtmlCode(node) {
             (weaponCompatible && !weapons.length ? '<p class="aba-note">\u0414\u043b\u044f \u043a\u043e\u043c\u0431\u0438\u043d\u0430\u0446\u0438\u0438 \u0441 \u043e\u0440\u0443\u0436\u0438\u0435\u043c \u0441\u043d\u0430\u0447\u0430\u043b\u0430 \u0434\u043e\u0431\u0430\u0432\u044c\u0442\u0435 \u0430\u0442\u0430\u043a\u0443 \u043e\u0440\u0443\u0436\u0438\u0435\u043c \u0432 \u0445\u043e\u0434.</p>' : '') +
             '<button class="aba-primary" type="button" data-add-continued>\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435</button>';
           bindEditor(editor);
+          var boostToggle = editor.querySelector('[data-field="tech-chakra-boost"]');
+          if (boostToggle) on(boostToggle, 'change', function () {
+            editor.querySelector('.aba-tech-boost-fields').hidden = !boostToggle.checked;
+          });
           var select = editor.querySelector('[data-continued-combination]');
           var options = [];
           function addOption(entry, name) {
@@ -4267,8 +4441,8 @@ function npcHtmlCode(node) {
       var available = techniques.filter(function (item) { return item.detail && specialTechniqueMatches(item, kind); });
       editor.innerHTML = '<h4>' + headings[kind] + '</h4><label>' + (kind === 'chakra-transfer' ? '\u041a\u043e\u043c\u0443 \u043f\u0435\u0440\u0435\u0434\u0430\u0442\u044c \u0447\u0430\u043a\u0440\u0443' : '\u041d\u0430 \u043a\u043e\u0433\u043e \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f \u0442\u0435\u0445\u043d\u0438\u043a\u0430') + '<input data-field="special-target" type="text" placeholder="\u0418\u043c\u044f \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430"></label>' +
         (kind === 'chakra-transfer' ? '<label>\u041f\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0435\u043c\u044b\u0439 \u043e\u0431\u044a\u0451\u043c<input data-field="transfer-amount" type="number" min="1" value="1"></label>' : '') +
-        '<div class="aba-tech-list">' + (available.length ? available.map(function (item) { return '<label class="aba-tech-option"><input type="radio" name="aba-special-tech" value="' + item.postId + '"><span><strong>' + escapeHtml(item.name) + '</strong><small>\u0420\u0430\u043d\u0433 ' + item.rank + ' \u00b7 ' + escapeHtml(item.detail.effect) + '</small></span><button type="button" data-preview="' + item.postId + '" title="\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435">i</button></label>'; }).join('') : '<div class="aba-empty">\u041f\u043e\u0434\u0445\u043e\u0434\u044f\u0449\u0438\u0445 \u0442\u0435\u0445\u043d\u0438\u043a \u0432 \u043b\u0438\u0447\u043d\u043e\u043c \u0434\u0435\u043b\u0435 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e.</div>') + '</div><div class="aba-tech-detail"></div><button class="aba-primary" type="button" data-add-special="' + kind + '"' + (available.length ? '' : ' disabled') + '>\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0432\u0437\u0430\u0438\u043c\u043e\u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435</button>';
-      Array.prototype.forEach.call(editor.querySelectorAll('[data-preview]'), function (button) { on(button, 'click', function (event) { event.preventDefault(); showTechniquePreview(button.dataset.preview); }); });
+        '<div class="aba-tech-list">' + (available.length ? available.map(function (item) { return '<label class="aba-tech-option"><input type="radio" name="aba-special-tech" value="' + item.postId + '"><span><strong>' + escapeHtml(item.name) + '</strong><small>\u0420\u0430\u043d\u0433 ' + item.rank + ' \u00b7 ' + escapeHtml(item.detail.effect) + '</small></span><button type="button" data-preview="' + item.postId + '" aria-label="\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435">i</button></label>'; }).join('') : '<div class="aba-empty">\u041f\u043e\u0434\u0445\u043e\u0434\u044f\u0449\u0438\u0445 \u0442\u0435\u0445\u043d\u0438\u043a \u0432 \u043b\u0438\u0447\u043d\u043e\u043c \u0434\u0435\u043b\u0435 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e.</div>') + '</div><div class="aba-tech-detail"></div><button class="aba-primary" type="button" data-add-special="' + kind + '"' + (available.length ? '' : ' disabled') + '>\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0432\u0437\u0430\u0438\u043c\u043e\u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435</button>';
+      Array.prototype.forEach.call(editor.querySelectorAll('[data-preview]'), bindTechniquePreview);
       Array.prototype.forEach.call(editor.querySelectorAll('input[name="aba-special-tech"]'), function (input) { on(input, 'change', function () {
         showTechniqueSummary(editor, input.value, 'support', true);
         editor.querySelector('[data-add-tech]').hidden = true;
@@ -4478,7 +4652,7 @@ function npcHtmlCode(node) {
       if (!list.isConnected || editor.querySelector('[data-field="rank"]').value !== rank) return;
       var available = techniques.filter(function (item) { return item.detail && techniqueAllowed(item.detail, mode, item); });
       list.innerHTML = available.length ? available.map(function (item) {
-        return '<label class="aba-tech-option" data-search="' + escapeHtml(item.name.toLocaleLowerCase('ru')) + '"><input type="radio" name="aba-technique" value="' + item.postId + '"><span><strong>' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.detail.effect) + (item.detail.discount ? ' \u00b7 \u0441\u0442\u043e\u0438\u043c\u043e\u0441\u0442\u044c \u0440\u0430\u043d\u0433\u0430 \u22121 \u041e\u0422' : '') + '</small></span><button type="button" data-preview="' + item.postId + '" title="\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435">i</button></label>';
+        return '<label class="aba-tech-option" data-search="' + escapeHtml(item.name.toLocaleLowerCase('ru')) + '"><input type="radio" name="aba-technique" value="' + item.postId + '"><span><strong>' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.detail.effect) + (item.detail.discount ? ' \u00b7 \u0441\u0442\u043e\u0438\u043c\u043e\u0441\u0442\u044c \u0440\u0430\u043d\u0433\u0430 \u22121 \u041e\u0422' : '') + '</small></span><button type="button" data-preview="' + item.postId + '" aria-label="\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435">i</button></label>';
       }).join('') : '<div class="aba-empty">\u041f\u043e\u0434\u0445\u043e\u0434\u044f\u0449\u0438\u0445 \u0442\u0435\u0445\u043d\u0438\u043a \u044d\u0442\u043e\u0433\u043e \u0440\u0430\u043d\u0433\u0430 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e.</div>';
       var failed = techniques.filter(function (item) { return item.loadError; });
       if (failed.length) list.innerHTML += '<p class="aba-error">\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c: ' + failed.map(function (item) { return escapeHtml(item.name + ': ' + item.loadError); }).join('; ') + '. \u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0440\u0430\u043d\u0433 \u0435\u0449\u0451 \u0440\u0430\u0437 \u0434\u043b\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u043d\u043e\u0439 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0438.</p>';
@@ -4499,12 +4673,7 @@ function npcHtmlCode(node) {
     Array.prototype.forEach.call(editor.querySelectorAll('.aba-tech-option input'), function (input) {
       on(input, 'change', function () { showTechniqueSummary(editor, input.value, mode); });
     });
-    Array.prototype.forEach.call(editor.querySelectorAll('[data-preview]'), function (button) {
-      on(button, 'click', function (event) {
-        event.preventDefault();
-        showTechniquePreview(button.dataset.preview);
-      });
-    });
+    Array.prototype.forEach.call(editor.querySelectorAll('[data-preview]'), bindTechniquePreview);
   }
 
   function showTechniqueSummary(editor, postId, mode, special) {
@@ -4564,13 +4733,30 @@ function npcHtmlCode(node) {
     on(editor.querySelector('[data-add-tech]'), 'click', function () { addTechniqueAction(item, mode, editor); });
   }
 
+  var techniquePreviewRequest = 0;
+  function bindTechniquePreview(button) {
+    function open(event) {
+      if (event.type === 'click') event.preventDefault();
+      showTechniquePreview(button.dataset.preview);
+    }
+    on(button, 'mouseenter', open);
+    on(button, 'focus', open);
+    on(button, 'click', open);
+  }
+
   function showTechniquePreview(postId) {
     var item = state.character.techniques.find(function (candidate) { return candidate.postId === postId; });
     if (!item) return;
+    var request = ++techniquePreviewRequest;
+    var tags = akatsukiTechniqueTags();
     loadTechniqueDetail(item).then(function (detail) {
+      if (request !== techniquePreviewRequest) return;
       state.nodes.preview.innerHTML = '<header><div><strong>' + escapeHtml(item.name) + '</strong><small>\u0420\u0430\u043d\u0433 ' + item.rank + ' \u00b7 ' + escapeHtml(detail.effect) + '</small></div><button type="button" aria-label="\u0417\u0430\u043a\u0440\u044b\u0442\u044c">\u00d7</button></header><div class="aba-preview-body">' + detail.html + '</div><a class="aba-preview-link" href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener">\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435 \u2197</a>';
       state.nodes.preview.hidden = false;
-      on(state.nodes.preview.querySelector('button'), 'click', function () { state.nodes.preview.hidden = true; });
+      tags.load(BASE_URL, loadDocument).then(function (index) {
+        if (request === techniquePreviewRequest) tags.appendSummary(state.nodes.preview.querySelector('.aba-preview-body'), index, postId);
+      }).catch(function () {});
+      on(state.nodes.preview.querySelector('button'), 'click', function () { techniquePreviewRequest++; state.nodes.preview.hidden = true; });
       Array.prototype.forEach.call(state.nodes.preview.querySelectorAll('[href]'), function (link) { link.setAttribute('target', '_blank'); link.setAttribute('rel', 'noopener'); });
       Array.prototype.forEach.call(state.nodes.preview.querySelectorAll('img'), function (image) { image.style.maxWidth = '100%'; image.style.height = 'auto'; });
     });
@@ -4615,9 +4801,11 @@ function npcHtmlCode(node) {
     }
     var chakraBoost = techniqueChakraBoostData(editor, item, mode);
     if (chakraBoost.chakra) {
+      chakraCost.focused += chakraBoost.focused;
       chakraCost.general += chakraBoost.chakra;
-      if (chakraBoost.target === 'effect') code += '; \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u044d\u0444\u0444\u0435\u043a\u0442\u0430 \u043d\u0430 ' + chakraBoost.chakra + ' \u0447\u0430\u043a\u0440\u044b; \u0434\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u0440\u0430\u0441\u0445\u043e\u0434 \u043e\u0431\u0449\u0435\u0433\u043e \u0437\u0430\u043f\u0430\u0441\u0430 \u0447\u0430\u043a\u0440\u044b: ' + chakraBoost.chakra;
-      else code += '; \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u0447\u0430\u043a\u0440\u043e\u0439: +' + chakraBoost.bonus + (chakraBoost.target === 'defense' ? ' \u043a \u0417\u0430\u0449\u0438\u0442\u0435' : ' \u043a \u0443\u0440\u043e\u043d\u0443') + '; \u0434\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u0440\u0430\u0441\u0445\u043e\u0434 \u043e\u0431\u0449\u0435\u0433\u043e \u0437\u0430\u043f\u0430\u0441\u0430 \u0447\u0430\u043a\u0440\u044b: ' + chakraBoost.chakra;
+      if (chakraBoost.target === 'effect') code += '; \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u044d\u0444\u0444\u0435\u043a\u0442\u0430 \u043d\u0430 ' + chakraBoost.chakra + ' \u0447\u0430\u043a\u0440\u044b';
+      else code += '; \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u0447\u0430\u043a\u0440\u043e\u0439: +' + chakraBoost.bonus + (chakraBoost.target === 'defense' ? ' \u043a \u0417\u0430\u0449\u0438\u0442\u0435' : ' \u043a \u0443\u0440\u043e\u043d\u0443');
+      code += '; \u0434\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u0440\u0430\u0441\u0445\u043e\u0434 \u0447\u0430\u043a\u0440\u044b: ' + chakraBoost.focused + '/' + chakraBoost.chakra;
     }
     calculation.focused = chakraCost.focused;
     calculation.general = chakraCost.general;
@@ -4627,6 +4815,7 @@ function npcHtmlCode(node) {
     if (mode === 'attack' && techniqueRuleProfile(item, mode).fire) calculation.burn = Math.round(calculation.power * 0.1 * 100) / 100;
     if (chakraBoost.bonus || (twoTurn && twoTurnEffect === 'damage')) code += '; \u0438\u0442\u043e\u0433\u043e\u0432\u044b\u0439 \u044d\u0444\u0444\u0435\u043a\u0442: ' + calculation.powerLabel + ' ' + calculation.power + (calculation.burn ? ', \u043e\u0436\u043e\u0433 ' + calculation.burn + ' \u0432 \u0445\u043e\u0434, 3 \u0445\u043e\u0434\u0430' : '');
     var techniqueAction = { label: labels[mode], summary: item.name + ' \u00b7 ' + calculation.summary + (weakening ? ' \u2014 \u043e\u0441\u043b\u0430\u0431\u043b\u0435\u043d\u0438\u0435 \u0434\u043e ' + weakening.rank + '; ' + weakening.description : '') + (twoTurn ? ' \u2014 \u043f\u043e\u0434\u0433\u043e\u0442\u043e\u0432\u043a\u0430 \u043f\u0435\u0447\u0430\u0442\u0435\u0439' : '') + (enhancement.summary ? ' \u00b7 ' + enhancement.summary : '') + (chakraBoost.chakra ? chakraBoost.target === 'effect' ? ' \u00b7 \u0443\u0441\u0438\u043b\u0435\u043d\u0438\u0435 \u044d\u0444\u0444\u0435\u043a\u0442\u0430 \u043d\u0430 ' + chakraBoost.chakra + ' \u0447\u0430\u043a\u0440\u044b' : ' \u00b7 +' + chakraBoost.bonus + (chakraBoost.target === 'defense' ? ' \u043a \u0417\u0430\u0449\u0438\u0442\u0435' : ' \u043a \u0443\u0440\u043e\u043d\u0443') : ''), od: 0, ot: cost, code: code, link: item.url, attackFocus: mode === 'attack' && !twoTurn, counterAttack: counterAttack && !twoTurn, focusedChakraSpend: chakraCost.focused, chakraSpend: chakraCost.general, statModifiers: enhancement.statModifiers, expandedStatModifiers: enhancement.expandedStatModifiers, damageModifiers: enhancement.damageModifiers, modifierSourceKey: enhancement.modifierSourceKey, techniqueUseKey: 'technique:' + item.postId, techniqueTurnLimit: techniqueTurnLimit(detail), effectiveRank: calculation.rank, techniqueCalculation: calculation, hpDelta: calculation.healing && techniquePowerNumber(detail.power) !== null && !twoTurn && !calculation.temporary && (editor.querySelector('[data-field="tech-distance"]') || {}).value === 'self' ? calculation.power : 0 };
+    techniqueAction.techniquePowerBoost = !!chakraBoost.chakra;
     if (mode === 'attack' && !twoTurn && !calculation.noDamage) attachCriticalAction(techniqueAction, 'technique', {}, detail, calculation.power, 1, conditions);
     addAction(techniqueAction);
   }
@@ -5129,6 +5318,13 @@ function npcHtmlCode(node) {
     var compactChakra = chakra ? null : lastRegexMatch(resourceText, /\u0447\u0430\u043a\u0440\u0430\s*:?\s*(-?\d+(?:[.,]\d+)?)\s*\/\s*(-?\d+(?:[.,]\d+)?)/gi);
     var environmentPenalty = resourceText.match(/\u0418\u0441\u0445\u043e\u0434\u043d\u044b\u0439 \u0448\u0442\u0440\u0430\u0444 \u043e\u043a\u0440\u0443\u0436\u0435\u043d\u0438\u044f\s*:\s*-?(\d+(?:[.,]\d+)?)/i);
     var cooldowns = { speed: 3, strength: 3, defense: 3, critical: 3 };
+    var techniquePowerBoosts = {};
+    var powerMarker = /\u0423\u0432\u0435\u043b\u0438\u0447\u0435\u043d\u0438\u0435 \u043c\u043e\u0449\u043d\u043e\u0441\u0442\u0438 \u0442\u0435\u0445\u043d\u0438\u043a\u0438 #(\d+):\s*(\d+) \u0445\u043e\u0434/gi;
+    var powerMatch;
+    while ((powerMatch = powerMarker.exec(resourceText))) {
+      var turns = Number(powerMatch[2]) + 1;
+      if (turns < 3) techniquePowerBoosts['technique:' + powerMatch[1]] = turns;
+    }
     [
       ['speed', /\u0443\u0441\u043a\u043e\u0440\u0435\u043d\u0438[\u0435\u044f]\s+\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d[\u0430-\u044f\u0451]*\s+(\d+)\s+\u0445\u043e\u0434/gi],
       ['strength', /(?:\u0443\u0432\u0435\u043b\u0438\u0447\u0435\u043d\u0438[\u0435\u044f]\s+\u0441\u0438\u043b\u044b|\u0443\u0441\u0438\u043b\u0435\u043d\u0438[\u0435\u044f])\s+\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d[\u0430-\u044f\u0451]*\s+(\d+)\s+\u0445\u043e\u0434/gi],
@@ -5145,6 +5341,7 @@ function npcHtmlCode(node) {
       general: chakra ? parseFloat(chakra[1].replace(',', '.')) : (compactChakra ? parseFloat(compactChakra[2].replace(',', '.')) : null),
       focused: chakra ? parseFloat(chakra[2].replace(',', '.')) : (compactChakra ? parseFloat(compactChakra[1].replace(',', '.')) : null),
       cooldowns: cooldowns,
+      techniquePowerBoosts: techniquePowerBoosts,
       sacrificeUsed: /\u0436\u0435\u0440\u0442\u0432\u0430\s+\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d\u0430\s*:\s*\u0434\u0430/i.test(resourceText),
       environmentPenalty: environmentPenalty ? Number(environmentPenalty[1].replace(',', '.')) : 0,
       environmentAbilityReduction: /\u0421\u043d\u0438\u0436\u0435\u043d\u0438\u0435 \u0448\u0442\u0440\u0430\u0444\u0430 \u043e\u043a\u0440\u0443\u0436\u0435\u043d\u0438\u044f\s*:\s*\u0441\u043f\u043e\u0441\u043e\u0431\u043d\u043e\u0441\u0442\u044c/i.test(resourceText),
@@ -5247,6 +5444,7 @@ function npcHtmlCode(node) {
       if (parsed.general !== null) combat.general = Math.max(0, parsed.general);
       if (parsed.focused !== null) combat.focused = Math.max(0, parsed.focused);
       combat.cooldowns = parsed.cooldowns;
+      combat.techniquePowerBoosts = parsed.techniquePowerBoosts;
       combat.sacrificeUsed = parsed.sacrificeUsed;
       combat.environmentPenalty = parsed.environmentPenalty || 0;
       combat.environmentAbilityReduction = parsed.environmentAbilityReduction;
@@ -5734,6 +5932,14 @@ function npcHtmlCode(node) {
       });
       if (sacrificeAlreadyUsed()) lines.push('[b]\u0416\u0435\u0440\u0442\u0432\u0430 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d\u0430:[/b] \u0434\u0430');
     }
+    var powerHistory = Object.assign({}, combat.techniquePowerBoosts);
+    state.actions.forEach(function (action) {
+      if (action.techniquePowerBoost && action.techniqueUseKey) powerHistory[action.techniqueUseKey] = 0;
+    });
+    Object.keys(powerHistory).forEach(function (key) {
+      var match = /^technique:(\d+)$/.exec(key);
+      if (match && powerHistory[key] < 3) lines.push('[b]\u0423\u0432\u0435\u043b\u0438\u0447\u0435\u043d\u0438\u0435 \u043c\u043e\u0449\u043d\u043e\u0441\u0442\u0438 \u0442\u0435\u0445\u043d\u0438\u043a\u0438 #' + match[1] + ': [/b]' + powerHistory[key] + ' \u0445\u043e\u0434(\u0430) \u043d\u0430\u0437\u0430\u0434');
+    });
     if (chakra.cloneGroups.length) { lines.push(''); lines = lines.concat(cloneGroupsBbcode(chakra.cloneGroups)); }
     lines.push('[/spoiler]');
     return lines.join('\n');
