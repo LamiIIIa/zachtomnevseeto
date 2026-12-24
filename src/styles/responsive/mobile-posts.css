@@ -101,9 +101,15 @@
     align-items: center;
     justify-content: flex-start;
     text-align: left;
+  }
+  #pun-searchposts .pa-author,
+  #pun-searchposts .pa-title {
+    background: var(--color-avatop);
+  }
+  #pun-viewtopic .pa-author,
+  #pun-viewtopic .pa-title {
     background: transparent;
   }
-
   #pun-viewtopic .pa-author {
     grid-column: 1 / 4;
     grid-row: 1;
@@ -127,7 +133,6 @@
     height: 34px;
     padding: 7px 10px !important;
     color: var(--color-txt3);
-    background: transparent;
     display: flex;
     align-items: center;
     justify-content: flex-end;
