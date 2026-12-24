@@ -135,7 +135,7 @@
   }
 
   #pun-viewtopic .pa-title {
-    grid-column: 4 / 5;
+    grid-column: 3/-1;
     grid-row: 1;
     min-width: 0;
     width: 100%;
@@ -396,7 +396,7 @@
 
   #pun-viewtopic .pa-ua img,
   #pun-viewtopic .pa-ua i {
-    display: block;
+    display: none;
     width: 22px;
     height: 22px;
     margin: 0;
