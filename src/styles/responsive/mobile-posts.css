@@ -101,6 +101,7 @@
     align-items: center;
     justify-content: flex-start;
     text-align: left;
+    background: transparent;
   }
 
   #pun-viewtopic .pa-author {
@@ -126,6 +127,7 @@
     height: 34px;
     padding: 7px 10px !important;
     color: var(--color-txt3);
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: flex-end;
