@@ -217,13 +217,11 @@
     inset: auto !important;
     z-index: 20;
     flex: none;
-    grid-row: 3;
+    grid-row: 4;
     grid-column: 5;
-    place-self: center;
+    place-self: end;
     width: 20px;
-    min-width: 20px;
     height: 20px;
-    min-height: 20px;
     margin: 0;
     padding: 0;
     display: block;
@@ -349,7 +347,7 @@
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    padding: 0;
+    padding: 0 20px 0 0;
     margin: 0 !important;
     text-align: left;
     line-height: 1.35;
