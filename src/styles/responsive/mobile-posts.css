@@ -235,7 +235,7 @@
 
   #pun-viewtopic .pa-fld1 {
     position: static !important;
-    grid-column: 4/-1;
+    grid-column: 5/-1;
     grid-row: 2;
     min-width: 150px;
     height: auto;
