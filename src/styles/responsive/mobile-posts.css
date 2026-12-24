@@ -207,16 +207,19 @@
     border: 1px solid var(--color-forum);
     background-size: cover;
     box-shadow: none;
-    z-index: 30;
+    z-index: 999;
   }
 
-  /* Поиск всех сообщений автора в теме — в нижнем левом углу карточки. */
-  #pun-viewtopic .pa-author #tuser {
+  /* Поиск всех сообщений автора в теме — третья строка, пятая колонка. */
+  #pun-viewtopic .post-author ul > #tuser {
     box-sizing: border-box;
-    position: absolute !important;
-    inset: auto auto 10px var(--mobile-author-inline-padding) !important;
+    position: static !important;
+    inset: auto !important;
     z-index: 20;
     flex: none;
+    grid-row: 3;
+    grid-column: 5;
+    place-self: center;
     width: 20px;
     min-width: 20px;
     height: 20px;

@@ -1,6 +1,7 @@
 import { initMutualPromotion } from "../components/mutual-promotion.js";
 import { initScrollablePostTables } from "../components/post-components/tables-in-posts.js";
 import { initQuoteSelection } from "../components/post-components/quote-selection.js";
+import { MOBILE_LAYOUT_QUERY } from "../config/layout.js";
 
 export function initTopicView({ main, topicId }) {
   main?.classList.add("forum-design-topic");
@@ -11,10 +12,56 @@ export function initTopicView({ main, topicId }) {
   });
 
   initTopicTools(main);
+  initMobileTopicUserLinks(main);
   initEditorPreviewControls(main);
   initMutualPromotion(main);
   initScrollablePostTables(main ?? document);
   initQuoteSelection(main);
+}
+
+function initMobileTopicUserLinks(main) {
+  if (!main || main.dataset.mobileTopicUserLinksReady === "true") return;
+
+  const mobileLayout = window.matchMedia(MOBILE_LAYOUT_QUERY);
+  const originalParents = new WeakMap();
+
+  const updatePlacement = (root = main) => {
+    const topicUserLinks = [];
+
+    if (root.matches?.(".post-author #tuser")) topicUserLinks.push(root);
+    topicUserLinks.push(
+      ...(root.querySelectorAll?.(".post-author #tuser") ?? []),
+    );
+
+    topicUserLinks.forEach((topicUserLink) => {
+      const currentAuthor = topicUserLink.closest(".pa-author");
+
+      if (currentAuthor) originalParents.set(topicUserLink, currentAuthor);
+
+      const author = originalParents.get(topicUserLink);
+      const authorList = author?.parentElement;
+
+      if (!author || !authorList?.matches("ul")) return;
+
+      const target = mobileLayout.matches ? authorList : author;
+
+      if (topicUserLink.parentElement !== target) target.append(topicUserLink);
+    });
+  };
+
+  updatePlacement();
+
+  const observer = new MutationObserver((mutations) => {
+    mutations.forEach(({ addedNodes }) => {
+      addedNodes.forEach((node) => {
+        if (node instanceof Element) updatePlacement(node);
+      });
+    });
+  });
+
+  observer.observe(main, { childList: true, subtree: true });
+  mobileLayout.addEventListener?.("change", () => updatePlacement());
+  main.dataset.mobileTopicUserLinksReady = "true";
 }
 
 function initTopicTools(main) {
