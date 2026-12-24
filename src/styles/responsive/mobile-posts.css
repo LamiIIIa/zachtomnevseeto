@@ -105,6 +105,7 @@
   #pun-searchposts .pa-author,
   #pun-searchposts .pa-title {
     background: var(--color-avatop);
+    border-radius: 10px;
   }
   #pun-viewtopic .pa-author,
   #pun-viewtopic .pa-title {
