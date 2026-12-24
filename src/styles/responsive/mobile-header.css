@@ -61,11 +61,11 @@
   }
 
   .mobile-theme-picker__button::after {
-    content: ' ▾';
+    content: " ▾";
   }
 
-  .mobile-theme-picker__button[aria-expanded='true']::after {
-    content: ' ▴';
+  .mobile-theme-picker__button[aria-expanded="true"]::after {
+    content: " ▴";
   }
 
   .mobile-theme-picker #theme_switcher {
@@ -84,6 +84,7 @@
     right: 0;
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
+    z-index: 999;
   }
 
   .mobile-theme-picker--open #theme_switcher {
@@ -166,12 +167,12 @@
   }
 
   .mobile-important-links__button::before {
-    content: '\e5d2';
+    content: "\e5d2";
     font: 400 22px/1 var(--mat);
     transition: transform 0.2s ease;
   }
 
-  .mobile-important-links__button[aria-expanded='true']::before {
+  .mobile-important-links__button[aria-expanded="true"]::before {
     transform: rotate(180deg);
   }
 
