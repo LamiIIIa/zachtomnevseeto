@@ -68,10 +68,9 @@
       transparent var(--mobile-author-header-height)
     );
     display: grid;
-    grid-template-columns: 48px 42px 42px minmax(0, 2fr) minmax(0, 1fr);
-    grid-template-rows: var(--mobile-author-header-height) 52px auto auto;
-    column-gap: 6px;
-    row-gap: 8px;
+    grid-template-columns: 48px 42px 25px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: var(--mobile-author-header-height) 50px 50px auto;
+    gap: 5px 10px;
     align-items: center;
     place-items: center;
   }
@@ -193,7 +192,7 @@
     box-sizing: border-box;
     display: block !important;
     position: absolute !important;
-    top: calc(var(--mobile-author-header-height) + 10px);
+    top: calc(var(--mobile-author-header-height) + 5px);
     right: auto;
     left: calc(
       var(--mobile-author-inline-padding) + var(--mobile-author-avatar-size) -
@@ -208,7 +207,7 @@
     border: 1px solid var(--color-forum);
     background-size: cover;
     box-shadow: none;
-    z-index: 20;
+    z-index: 30;
   }
 
   /* Поиск всех сообщений автора в теме — в нижнем левом углу карточки. */
@@ -291,13 +290,13 @@
   }
 
   #pun-viewtopic .pa-posts {
-    grid-column: 3;
+    grid-column: 4;
     grid-row: 3;
   }
 
   #pun-viewtopic .pa-respect {
     grid-column: 3;
-    grid-row: 2;
+    grid-row: 3;
   }
 
   #pun-searchposts .pa-fld2,
@@ -320,13 +319,14 @@
     box-sizing: border-box;
     width: fit-content;
     max-width: 100%;
-    padding: 4px 7px;
+    padding: 5px 5px;
     display: flex !important;
     font-size: 9px;
   }
 
   #pun-viewtopic .pa-fld2 {
-    grid-area: 2/4;
+    grid-row: 2;
+    grid-column: 3/5;
     place-self: center start;
     margin: 0 !important;
     background: var(--color-link);
@@ -341,7 +341,7 @@
   #pun-viewtopic .pa-fld3 {
     white-space: normal;
     overflow-wrap: anywhere;
-    grid-area: 3 / 4 / auto / 6;
+    grid-area: 4 / 3 / auto / 6;
     place-self: center stretch;
     width: 100%;
     min-width: 0;
@@ -351,14 +351,24 @@
     text-align: left;
     line-height: 1.35;
     word-break: normal;
+    border-top: 1px solid var(--color-avatop);
+    border-radius: 0;
   }
 
   #pun-viewtopic .pa-fld4 {
-    grid-column: 4;
+    grid-column: 1/3;
     grid-row: 4;
     align-self: center;
     justify-self: center;
+    background-color: var(--color-avatop);
+    border-radius: 10px;
     margin: 0 !important;
+  }
+
+  #pun-viewtopic .pa-fld4 a {
+    color: var(--color-forum);
+    font-family: var(--font);
+    font-weight: 400;
   }
 
   #pun-viewtopic .pa-ua {
@@ -739,8 +749,8 @@
     );
     grid-template-rows:
       minmax(var(--mobile-author-header-height), auto)
-      auto
-      auto
+      50px
+      50px
       auto;
   }
 
