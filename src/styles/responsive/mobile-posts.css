@@ -235,17 +235,14 @@
 
   #pun-viewtopic .pa-fld1 {
     position: static !important;
-    grid-column: 5;
+    grid-column: 4/-1;
     grid-row: 2;
-    align-self: center;
-    justify-self: center;
-    width: 150px;
+    min-width: 150px;
     height: auto;
     margin: 0;
     padding: 0;
     display: flex !important;
-    align-items: center;
-    justify-content: center;
+    justify-content: end;
   }
 
   #pun-viewtopic .pa-fld1::before {
