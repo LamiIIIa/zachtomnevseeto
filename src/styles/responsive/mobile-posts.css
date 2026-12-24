@@ -97,7 +97,6 @@
     height: 34px;
     padding: 7px 10px !important;
     color: var(--color-txt3);
-    background: var(--color-avatop);
     display: flex;
     align-items: center;
     justify-content: flex-start;
@@ -127,7 +126,6 @@
     height: 34px;
     padding: 7px 10px !important;
     color: var(--color-txt3);
-    background: var(--color-avatop);
     display: flex;
     align-items: center;
     justify-content: flex-end;
