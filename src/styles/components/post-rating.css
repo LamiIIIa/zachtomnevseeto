@@ -230,7 +230,7 @@
   cursor: pointer;
 }
 .fd-caatz-item.fd-caatz-mine,
-.fd-caatz-grid button[aria-pressed="true"] { outline: 2px solid var(--color-link); outline-offset: -2px; }
+.fd-caatz-grid button[aria-pressed="true"] { outline: 0.5px solid var(--color-link); outline-offset: -2px; }
 .fd-caatz-controls img { width: 24px; height: 24px; object-fit: contain; }
 .fd-caatz-popover {
   position: absolute;
