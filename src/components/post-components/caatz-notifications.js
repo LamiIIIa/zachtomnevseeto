@@ -67,6 +67,6 @@ export async function notifyCaatzReaction(post, index) {
     username: String(window.UserLogin || ''),
     avatar: String(window.UserAvatar || ''),
     id: Number(id),
-    caatz_index: index,
+    caatz_index: String(index),
   })
 }
