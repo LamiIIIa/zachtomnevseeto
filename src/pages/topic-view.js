@@ -1,6 +1,7 @@
 import { initMutualPromotion } from "../components/mutual-promotion.js";
 import { initScrollablePostTables } from "../components/post-components/tables-in-posts.js";
 import { initQuoteSelection } from "../components/post-components/quote-selection.js";
+import { initCaatzReactions } from "../components/post-components/caatz-reactions.js";
 
 export function initTopicView({ main, topicId }) {
   main?.classList.add("forum-design-topic");
@@ -15,6 +16,7 @@ export function initTopicView({ main, topicId }) {
   initMutualPromotion(main);
   initScrollablePostTables(main ?? document);
   initQuoteSelection(main);
+  initCaatzReactions(main, topicId);
 }
 
 function initTopicTools(main) {
