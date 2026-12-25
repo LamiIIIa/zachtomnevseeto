@@ -23,7 +23,7 @@ async function api(params) {
 function readEvents(raw) {
   const posts = new Map()
   for (const line of raw.split('\n')) {
-    const match = /^([1-9]\d*):([2-9]|[1-9]\d+):(\d+):([01])$/.exec(line)
+    const match = /^([1-9]\d*):([2-9]|[1-9]\d+):(\d+):([01])$/.exec(line.trim())
     if (!match || !caatz[Number(match[3])]) continue
     const [, post, user, index, active] = match
     if (!posts.has(post)) posts.set(post, new Map())
@@ -126,7 +126,9 @@ export function initCaatzReactions(main, topicId) {
   } catch {}
   const mounted = new Map()
   let records = new Map()
-  let pending = true
+  let history = null
+  let pending = false
+  let reading = false
 
   function render(id, bar) {
     const emojis = records.get(id) || new Map()
@@ -225,13 +227,29 @@ export function initCaatzReactions(main, topicId) {
   }
 
   async function refresh() {
-    const { storage } = await api({ method: 'storage.get', app_id: appId, key })
-    records = readEvents(storage?.data?.[key] || '')
-    mounted.forEach((bar, id) => render(id, bar))
+    if (pending || reading) return
+    reading = true
+    try {
+      const { storage } = await api({ method: 'storage.get', app_id: appId, key })
+      const next = storage?.data?.[key] || ''
+      if (typeof next !== 'string') throw Error('Неизвестный формат реакций.')
+      if (next === history) return
+      history = next
+      records = readEvents(history)
+      mounted.forEach((bar, id) => render(id, bar))
+    } catch {
+      if (history !== null) return
+      mounted.forEach(bar => {
+        const status = bar.querySelector('.fd-caatz-status')
+        if (status) status.textContent = 'Реакции пока недоступны.'
+      })
+    } finally {
+      reading = false
+    }
   }
 
   async function save(id, index, bar) {
-    if (pending) return
+    if (pending || history === null || reading) return
     const status = bar.querySelector('.fd-caatz-status')
     const emojis = records.get(id) || new Map()
     const active = !emojis.get(index)?.has(user)
@@ -243,16 +261,19 @@ export function initCaatzReactions(main, topicId) {
     pending = true
     status.textContent = 'Сохраняю…'
     try {
+      const event = '\n' + [id, user, index, Number(active)].join(':')
       await api({
         method: 'storage.set', app_id: appId, key, action: 'append', token: window.ForumAPITicket,
-        value: '\n' + [id, user, index, Number(active)].join(':'),
+        value: event,
       })
+      history += event
+      records = readEvents(history)
       if (active) {
         recent = [index, ...recent.filter(saved => saved !== index)].slice(0, 12)
         try { localStorage.setItem(recentKey, JSON.stringify(recent)) } catch {}
         void notifyCaatzReaction(bar.closest('.post'), index).catch(console.warn)
       }
-      await refresh()
+      render(id, bar)
       if (active) {
         try { await addForumPlus(bar.closest('.post'), id) } catch {
           bar.querySelector('.fd-caatz-status').textContent = 'Смайлик сохранён. Плюс не подтверждён.'
@@ -299,11 +320,13 @@ export function initCaatzReactions(main, topicId) {
     if (!event.target.closest?.('.fd-caatz-controls')) main.querySelectorAll('.fd-caatz-controls details[open]').forEach(panel => { panel.open = false })
   })
   mount()
-  void refresh().then(() => { pending = false }).catch(() => {
-    mounted.forEach(bar => {
-      const status = bar.querySelector('.fd-caatz-status')
-      if (status) status.textContent = 'Реакции пока недоступны.'
-    })
+  void refresh()
+  window.addEventListener('focus', refresh)
+  window.setInterval(() => {
+    if (!document.hidden && document.hasFocus() && !main.querySelector('.fd-caatz-controls details[open]')) void refresh()
+  }, 30000)
+  window.jQuery?.(document).on('pun_post', () => {
+    mount()
+    void refresh()
   })
-  window.jQuery?.(document).on('pun_post', mount)
 }
