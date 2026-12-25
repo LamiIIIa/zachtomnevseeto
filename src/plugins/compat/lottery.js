@@ -8,7 +8,13 @@ function validStoredCost(count,cost){return cost===count*PRICE||cost===count*500
 function extract(text,user,pid){const rows=[];for(const m of text.matchAll(/LOTTERY361:(\{[^\n]*?\})/g)){try{const r=JSON.parse(m[1]);if(r.v===1&&r.user===String(user)&&typeof r.id==='string'&&Number.isInteger(r.count)&&r.count>0&&validStoredCost(r.count,r.cost))rows.push({...r,pid});}catch(_){}}return rows;}
 function personalTopic(doc){
 const fields=doc.querySelectorAll('#pa-fld2,#profile .pa-fld2'),ids=new Set();
-for(const field of fields)for(const a of field.querySelectorAll('a[href]')){const u=new URL(a.getAttribute('href'),location.href);if(u.origin===location.origin&&u.pathname==='/viewtopic.php'&&/^[1-9]\d*$/.test(u.searchParams.get('id')||''))ids.add(u.searchParams.get('id'));}
+for(const field of fields)for(const a of field.querySelectorAll('a[href]')){
+let u;
+try{u=new URL(a.getAttribute('href'),location.href);}catch(_){continue;}
+if(!/^https?:$/.test(u.protocol)||u.host!==location.host||u.pathname!=='/viewtopic.php')continue;
+const id=u.searchParams.get('id');
+if(/^[1-9]\d*$/.test(id||''))ids.add(id);
+}
 if(ids.size!==1)throw Error('\u0412 \u043f\u0440\u043e\u0444\u0438\u043b\u0435 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0443\u043a\u0430\u0437\u0430\u043d\u0430 \u043e\u0434\u043d\u0430 \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u0442\u0435\u043c\u0443 \u043b\u0438\u0447\u043d\u043e\u0433\u043e \u0434\u0435\u043b\u0430 \u0432 \u043f\u043e\u043b\u0435 \u00ab\u0412\u043e\u0437\u0440\u0430\u0441\u0442, \u0437\u0432\u0430\u043d\u0438\u0435 \u2014 \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u041b\u0414\u00bb.');
 return [...ids][0];
 }

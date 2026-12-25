@@ -8,7 +8,13 @@ function validStoredCost(count,cost){return cost===count*PRICE||cost===count*500
 function extract(text,user,pid){const rows=[];for(const m of text.matchAll(/LOTTERY361:(\{[^\n]*?\})/g)){try{const r=JSON.parse(m[1]);if(r.v===1&&r.user===String(user)&&typeof r.id==='string'&&Number.isInteger(r.count)&&r.count>0&&validStoredCost(r.count,r.cost))rows.push({...r,pid});}catch(_){}}return rows;}
 function personalTopic(doc){
 const fields=doc.querySelectorAll('#pa-fld2,#profile .pa-fld2'),ids=new Set();
-for(const field of fields)for(const a of field.querySelectorAll('a[href]')){const u=new URL(a.getAttribute('href'),location.href);if(u.origin===location.origin&&u.pathname==='/viewtopic.php'&&/^[1-9]\d*$/.test(u.searchParams.get('id')||''))ids.add(u.searchParams.get('id'));}
+for(const field of fields)for(const a of field.querySelectorAll('a[href]')){
+let u;
+try{u=new URL(a.getAttribute('href'),location.href);}catch(_){continue;}
+if(!/^https?:$/.test(u.protocol)||u.host!==location.host||u.pathname!=='/viewtopic.php')continue;
+const id=u.searchParams.get('id');
+if(/^[1-9]\d*$/.test(id||''))ids.add(id);
+}
 if(ids.size!==1)throw Error('В профиле должна быть указана одна ссылка на тему личного дела в поле «Возраст, звание — ссылка на ЛД».');
 return [...ids][0];
 }
