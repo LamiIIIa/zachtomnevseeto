@@ -52,10 +52,14 @@ export function initCaatzNotifications() {
   document.addEventListener('forum-extras:ready', register)
 }
 
+export function reactionPostAuthor(post) {
+  const author = post?.querySelector('.pa-author a[href*="profile.php?id="], .pl-profile a[href*="profile.php?id="]')
+  return Number(post?.dataset.userId || author?.getAttribute('href')?.match(/[?&]id=(\d+)/)?.[1])
+}
+
 export async function notifyCaatzReaction(post, index) {
   if (location.hostname !== 'zachtomnewseeto.mybb.ru' || !post || !caatz[index]) return
-  const author = post.querySelector('.pa-author a[href*="profile.php?id="], .pl-profile a[href*="profile.php?id="]')
-  const recipient = Number(post.dataset.userId || author?.getAttribute('href')?.match(/[?&]id=(\d+)/)?.[1])
+  const recipient = reactionPostAuthor(post)
   const sender = Number(window.UserID)
   if (!Number.isSafeInteger(recipient) || recipient <= 1 || !Number.isSafeInteger(sender) || sender <= 1 || recipient === sender) return
   const id = /^p([1-9]\d*)$/.exec(post.id)?.[1]

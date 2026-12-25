@@ -1,5 +1,5 @@
 import { smilies as caatz, isNaruto, smileName } from './reaction-smilies.js'
-import { notifyCaatzReaction } from './caatz-notifications.js'
+import { notifyCaatzReaction, reactionPostAuthor } from './caatz-notifications.js'
 
 const appId = '16777213'
 const postId = /^p([1-9]\d*)$/
@@ -157,7 +157,7 @@ export function initCaatzReactions(main, topicId) {
     const status = create('span', 'fd-caatz-status')
     status.setAttribute('role', 'status')
     bar.append(status)
-    if (ownReactionCount(emojis) >= 3) return
+    if (reactionPostAuthor(bar.closest('.post')) === Number(user) || ownReactionCount(emojis) >= 3) return
     const { panel, title } = togglePanel('fd-caatz-picker', '')
     title.setAttribute('aria-label', 'Добавить реакцию')
     const popup = create('div', 'fd-caatz-popover fd-caatz-palette')
@@ -207,8 +207,8 @@ export function initCaatzReactions(main, topicId) {
         }
         results.append(grid)
       }
-      section(matches.filter(isNaruto), 'Нарутосмайлы')
       if (!query) section(recent, 'Недавно использованные')
+      section(matches.filter(isNaruto), 'Нарутосмайлы')
       section(matches.filter(index => !isNaruto(index)), 'Caatz')
       if (!matches.length) results.append(create('p', '', 'Смайлики не найдены.'))
     }
@@ -234,7 +234,7 @@ export function initCaatzReactions(main, topicId) {
     const status = bar.querySelector('.fd-caatz-status')
     const emojis = records.get(id) || new Map()
     const active = !emojis.get(index)?.has(user)
-    if (active && ownReactionCount(emojis) >= 3) return
+    if (active && (reactionPostAuthor(bar.closest('.post')) === Number(user) || ownReactionCount(emojis) >= 3)) return
     if (!window.ForumAPITicket) {
       status.textContent = 'Обновите страницу, чтобы поставить реакцию.'
       return
