@@ -165,7 +165,7 @@
 }
 .fd-caatz-controls > :is(.post-vote, .post-rating) > p::before { margin-top: 0; }
 .fd-caatz-controls > .post-rating > p > a {
-  padding-top: 0;
+  padding-top: 0.18em;
   padding-bottom: 4px;
   box-sizing: border-box;
 }
