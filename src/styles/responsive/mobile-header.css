@@ -22,6 +22,7 @@
     display: block !important;
     order: -1;
     position: relative !important;
+    z-index: 100 !important;
     inset: auto !important;
     width: calc(100% + var(--main-p) * 2) !important;
     height: auto !important;
@@ -31,6 +32,7 @@
     background-position: center;
     background-repeat: no-repeat;
     background-size: cover;
+    overflow: visible !important;
   }
 
   /* Кнопка тем закреплена в правом верхнем углу мобильной шапки. */
@@ -38,7 +40,7 @@
     position: absolute;
     right: 12px;
     top: 12px;
-    z-index: 2;
+    z-index: 4;
     display: block;
     margin: 0;
   }
@@ -71,6 +73,7 @@
   .mobile-theme-picker #theme_switcher {
     box-sizing: border-box;
     min-width: 190px;
+    max-height: min(260px, calc(100dvh - 80px));
     margin: 0;
     padding: 7px;
     border: 1px solid color-mix(in srgb, var(--color-link) 25%, transparent);
@@ -85,6 +88,10 @@
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     z-index: 999;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .mobile-theme-picker--open #theme_switcher {
