@@ -1,6 +1,7 @@
 import { initMutualPromotion } from "../components/mutual-promotion.js";
 import { initScrollablePostTables } from "../components/post-components/tables-in-posts.js";
 import { initQuoteSelection } from "../components/post-components/quote-selection.js";
+import { initCaatzReactions } from "../components/post-components/caatz-reactions.js";
 import { MOBILE_LAYOUT_QUERY } from "../config/layout.js";
 
 export function initTopicView({ main, topicId }) {
@@ -17,6 +18,7 @@ export function initTopicView({ main, topicId }) {
   initMutualPromotion(main);
   initScrollablePostTables(main ?? document);
   initQuoteSelection(main);
+  initCaatzReactions(main, topicId);
 }
 
 function initMobileTopicUserLinks(main) {
