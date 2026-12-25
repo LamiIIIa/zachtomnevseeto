@@ -199,8 +199,9 @@
   border-radius: 50%;
   background: var(--color-sub, #554949);
   color: var(--color-txt3, white);
-  font-size: 17px;
+  font-size: 23px;
   line-height: 1;
+  -webkit-text-stroke: .8px currentColor;
 }
 .fd-caatz-picker > summary:is(:hover, :focus-visible)::before,
 .fd-caatz-picker[open] > summary::before { background: var(--color-hover, var(--color-link)); }
