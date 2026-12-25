@@ -3,6 +3,7 @@ import { smilies as caatz, isNaruto, smileName } from './reaction-smilies.js'
 import { notifyCaatzReaction, reactionPostAuthor } from './caatz-notifications.js'
 
 const appId = '16777213'
+const storageKeyLimit = 24
 const postId = /^p([1-9]\d*)$/
 const unavailableSmilies = new Set()
 
@@ -119,7 +120,10 @@ export function initCaatzReactions(main, topicId) {
   if (location.origin !== forumConfig.primaryOrigin || !main || main.dataset.caatzReady) return
   if (!/^[1-9]\d*$/.test(String(topicId))) return
   main.dataset.caatzReady = 'true'
-  const key = 'fd_caatz_reactions_v1_' + topicId
+  const originalKey = 'fd_caatz_reactions_v1_' + topicId
+  // Older clients sent long keys that the forum truncated on write.
+  const legacyKey = originalKey.length > storageKeyLimit ? originalKey.slice(0, storageKeyLimit) : null
+  const key = legacyKey ? 'fd_caatz_r2_' + topicId : originalKey
   const user = Number(window.UserID) > 1 ? String(window.UserID) : ''
   const recentKey = 'fd_caatz_recent_v1_' + user
   let recent = []
@@ -238,23 +242,34 @@ export function initCaatzReactions(main, topicId) {
     return [...emojis.values()].filter(users => users.has(user)).length
   }
 
-  async function readHistory(usePost = false) {
-    const { storage } = await api({ method: 'storage.get', app_id: appId, key }, usePost)
-    const value = storage?.data?.[key]
+  async function readHistory(storageKey, usePost = false) {
+    const { storage } = await api({ method: 'storage.get', app_id: appId, key: storageKey }, usePost)
+    const value = storage?.data?.[storageKey]
     if (value === undefined) return null
     if (typeof value !== 'string') throw Error('Неизвестный формат реакций.')
     return value
+  }
+
+  async function readSharedHistory(storageKey) {
+    const [get, post] = await Promise.allSettled([
+      readHistory(storageKey), readHistory(storageKey, true),
+    ])
+    const values = [get.value, post.value].filter(value => typeof value === 'string')
+    if (values.length) return values.sort((a, b) => b.length - a.length)[0]
+    if (get.status === 'rejected' && post.status === 'rejected') throw get.reason
+    return null
   }
 
   async function refresh() {
     if (pending || reading) return
     reading = true
     try {
-      const [get, post] = await Promise.allSettled([readHistory(), readHistory(true)])
+      const [previous, current] = await Promise.all([
+        legacyKey ? readSharedHistory(legacyKey) : null,
+        readSharedHistory(key),
+      ])
       if (pending) return
-      if (get.status === 'rejected' && post.status === 'rejected') throw get.reason
-      const saved = [get, post].filter(result => typeof result.value === 'string')
-        .map(result => result.value).sort((a, b) => b.length - a.length)[0] ?? null
+      const saved = previous === null ? current : [previous, current ?? ''].join('\n')
       if (saved === null && history) throw Error('Хранилище реакций временно не вернуло запись.')
       const next = saved ?? ''
       loaded = true
