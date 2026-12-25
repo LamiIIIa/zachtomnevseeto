@@ -12,7 +12,7 @@ async function api(params) {
   if (read) query.set('_', String(Date.now()))
   const response = await fetch(read ? '/api.php?' + query : '/api.php', {
     method: read ? 'GET' : 'POST',
-    credentials: 'same-origin',
+    credentials: read ? 'omit' : 'same-origin',
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
     body: read ? undefined : query,
@@ -246,7 +246,9 @@ export function initCaatzReactions(main, topicId) {
     if (pending || reading) return
     reading = true
     try {
-      const next = await readHistory() ?? ''
+      const saved = await readHistory()
+      if (saved === null && history) throw Error('Хранилище реакций временно не вернуло запись.')
+      const next = saved ?? ''
       loaded = true
       if (next === history) return
       history = next
@@ -277,20 +279,24 @@ export function initCaatzReactions(main, topicId) {
     pending = true
     status.textContent = 'Сохраняю…'
     try {
-      const event = [id, user, index, Number(active)].join(':')
-      const params = {
-        method: 'storage.set', app_id: appId, key, token: window.ForumAPITicket,
-      }
-      const before = await readHistory()
+      const event = '\n' + [id, user, index, Number(active)].join(':')
       await api({
-        ...params,
-        ...(before === null ? { value: event } : { action: 'append', value: '\n' + event }),
+        method: 'storage.set', app_id: appId, key, token: window.ForumAPITicket,
+        action: 'append', value: event,
       })
-      const saved = await readHistory()
-      const savedRecords = readEvents(saved ?? '')
-      if (saved === null || Boolean(savedRecords.get(id)?.get(index)?.has(user)) !== active) {
-        throw Error('Форум не подтвердил сохранение реакции.')
+      let saved = null
+      let savedRecords
+      for (const delay of [0, 350, 1000, 2000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+        saved = await readHistory().catch(() => null)
+        if (saved === null) continue
+        const next = readEvents(saved)
+        if (Boolean(next.get(id)?.get(index)?.has(user)) === active) {
+          savedRecords = next
+          break
+        }
       }
+      if (!savedRecords) throw Error('Форум не подтвердил сохранение реакции.')
       history = saved
       try { sessionStorage.setItem(cacheKey, history) } catch {}
       records = savedRecords
@@ -306,7 +312,7 @@ export function initCaatzReactions(main, topicId) {
         }
       }
     } catch {
-      status.textContent = 'Не удалось подтвердить реакцию. Обновите страницу.'
+      status.textContent = 'Форум пока не подтвердил реакцию. Попробуйте ещё раз.'
     } finally {
       pending = false
     }
