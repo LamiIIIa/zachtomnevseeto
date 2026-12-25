@@ -11,6 +11,13 @@ if(!process.env.FORUM_USERNAME_TEST||!process.env.FORUM_PASSWORD_TEST)throw Erro
 const dir=path.resolve('dist/forum-local'),manifest=JSON.parse(await readFile(path.join(dir,'manifest.json'),'utf8'))
 const hash=x=>createHash('sha256').update(x).digest('hex').slice(0,20)
 const browser=await chromium.launch({headless:true})
+async function saveTestHeader(page, content) {
+ const [response]=await Promise.all([
+  page.waitForResponse(response=>response.request().method()==='POST' && new URL(response.url()).pathname==='/admin_forms.php'),
+  saveEditor(page,'form[o_html_header]',content),
+ ])
+ if(response.status()>=400)throw Error('Test header save returned HTTP '+response.status())
+}
 try{
  const context=await browser.newContext()
  const page=await context.newPage()
@@ -38,8 +45,8 @@ try{
  const nextHeader=patchTestReputation(patchHeader(baseHeader,cssUrl,jsUrl,(manifest.criticalFonts||[]).map(f=>mapping[f]).filter(Boolean)))
  try{
   await saveEditor(style,'form[content1]',nextStyle)
-  await saveEditor(forms,'form[o_html_header]',nextHeader)
-  await forms.goto(origin+'/admin_forms.php',{waitUntil:'domcontentloaded'})
+  await saveTestHeader(forms,nextHeader)
+  await forms.goto(origin+'/admin_forms.php?fd_verify='+Date.now(),{waitUntil:'domcontentloaded'})
   const savedHeader=await readEditor(forms,'form[o_html_header]')
   if(!savedHeader.includes(new URL(jsUrl).pathname)||!savedHeader.includes(new URL(cssUrl).pathname))throw Error('Test header readback missing published file paths')
   if(patchTestReputation(savedHeader)!==savedHeader)throw Error('Test header readback is missing reputation configuration')
@@ -56,7 +63,7 @@ try{
   console.log('Verified local CSS response on admin_files.php: '+cssUrl)
   await adminCheck.close()
   for(const width of [390,1280]){await check.setViewportSize({width,height:844});await check.waitForTimeout(300);if(!await check.locator('#pun-main').isVisible())throw Error('Test forum content is hidden');await check.screenshot({path:path.join(dir,`test-forum-${width}.png`)})}
- }catch(error){await style.goto(origin+'/admin_style.php');await saveEditor(style,'form[content1]',originalStyle);await forms.goto(origin+'/admin_forms.php');await saveEditor(forms,'form[o_html_header]',originalHeader);throw error}
+ }catch(error){await style.goto(origin+'/admin_style.php');await saveEditor(style,'form[content1]',originalStyle);await forms.goto(origin+'/admin_forms.php');await saveTestHeader(forms,originalHeader);throw error}
  await writeFile(path.join(dir,'test-deployment.json'),JSON.stringify({origin,revision:manifest.revision,cssUrl,jsUrl,verified:true},null,2))
  console.log('Test forum published and verified: '+JSON.stringify({origin,cssUrl,jsUrl,revision:manifest.revision}))
 }finally{await browser.close()}
