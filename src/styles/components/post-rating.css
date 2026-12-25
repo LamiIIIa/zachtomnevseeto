@@ -151,7 +151,8 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  column-gap: clamp(3px, 1vw, 8px);
+  padding-inline-end: 4px;
 }
 .fd-caatz-controls > .fd-caatz-reactions { order: 0; min-width: 0; }
 .fd-caatz-controls > .post-vote { order: 1; flex: none; }
@@ -159,8 +160,10 @@
 .fd-caatz-controls > .post-rating { order: 3; flex: none; }
 .post .fd-caatz-controls > :is(.post-vote, .post-rating) > p {
   margin: 0 !important;
+  padding: 0 !important;
   left: 0;
 }
+.fd-caatz-controls > :is(.post-vote, .post-rating) > p::before { margin-top: 0; }
 .fd-caatz-reactions {
   clear: both;
   display: flex;

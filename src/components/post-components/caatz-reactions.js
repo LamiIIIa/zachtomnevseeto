@@ -116,7 +116,6 @@ async function showUsers(body, users) {
 
 export function initCaatzReactions(main, topicId) {
   if (location.origin !== forumConfig.primaryOrigin || !main || main.dataset.caatzReady) return
-  topicId ??= main.querySelector('[id^="topic_t"]')?.id.slice(7)
   if (!/^[1-9]\d*$/.test(String(topicId))) return
   main.dataset.caatzReady = 'true'
   const key = 'fd_caatz_reactions_v1_' + topicId
@@ -301,22 +300,25 @@ export function initCaatzReactions(main, topicId) {
   function mount() {
     for (const post of main.querySelectorAll('.post[id^="p"]')) {
       const id = postId.exec(post.id)?.[1]
+      const existing = mounted.get(id)
+      if (existing && post.contains(existing)) {
+        const controls = existing.parentElement
+        const vote = post.querySelector('.post-vote')
+        const rating = post.querySelector('.post-rating')
+        if (vote?.parentElement === controls.parentElement) controls.append(vote)
+        if (rating?.parentElement === controls.parentElement) controls.append(rating)
+        continue
+      }
       const target = post.querySelector('.post-vote') || post.querySelector('.post-rating')
-      if (!id || !target || mounted.get(id)?.isConnected) continue
+      if (!id || !target) continue
       const bar = create('div', 'fd-caatz-reactions')
       const controls = create('div', 'fd-caatz-controls')
       const rating = post.querySelector('.post-rating')
       const vote = post.querySelector('.post-vote')
-      if (rating && vote && rating.parentElement === vote.parentElement) {
-        rating.before(controls)
-        controls.append(rating, vote, bar)
-      } else if (rating && !vote) {
-        rating.before(controls)
-        controls.append(rating, bar)
-      } else {
-        target.after(controls)
-        controls.append(bar)
-      }
+      const anchor = rating || vote
+      anchor.before(controls)
+      controls.append(anchor, bar)
+      if (vote && vote.parentElement === controls.parentElement) controls.append(vote)
       mounted.set(id, bar)
       render(id, bar)
     }
@@ -332,6 +334,12 @@ export function initCaatzReactions(main, topicId) {
     if (!event.target.closest?.('.fd-caatz-controls')) main.querySelectorAll('.fd-caatz-controls details[open]').forEach(panel => { panel.open = false })
   })
   mount()
+  const ratingSelector = '.post-vote, .post-rating'
+  new MutationObserver(changes => {
+    if (changes.some(change => [...change.addedNodes].some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(ratingSelector) || node.querySelector(ratingSelector))
+    ))) mount()
+  }).observe(main, { childList: true, subtree: true })
   void refresh()
   window.addEventListener('focus', refresh)
   window.setInterval(() => {
