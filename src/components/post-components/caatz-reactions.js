@@ -6,16 +6,17 @@ const appId = '16777213'
 const postId = /^p([1-9]\d*)$/
 const unavailableSmilies = new Set()
 
-async function api(params) {
+async function api(params, usePost = false) {
   const query = new URLSearchParams({ format: 'json', charset: 'utf-8', ...params })
-  const read = params.method === 'storage.get'
-  if (read) query.set('_', String(Date.now()))
-  const response = await fetch(read ? '/api.php?' + query : '/api.php', {
-    method: read ? 'GET' : 'POST',
-    credentials: read ? 'omit' : 'same-origin',
+  const get = params.method === 'storage.get' && !usePost
+  if (get) query.set('_', String(Date.now()))
+  const response = await fetch(get ? '/api.php?' + query : '/api.php', {
+    method: get ? 'GET' : 'POST',
+    credentials: get ? 'omit' : 'same-origin',
+    referrerPolicy: get ? 'no-referrer' : undefined,
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
-    body: read ? undefined : query,
+    body: get ? undefined : query,
   })
   const data = await response.json()
   if (params.method === 'storage.get' && String(data.error?.code) === '404') return {}
@@ -26,7 +27,7 @@ async function api(params) {
 function readEvents(raw) {
   const posts = new Map()
   for (const line of raw.split('\n')) {
-    const match = /^([1-9]\d*):([2-9]|[1-9]\d+):(\d+):([01])$/.exec(line.trim())
+    const match = /^([1-9]\d*):([2-9]|[1-9]\d+):(\d+):([01])(?::[a-f0-9-]+)?$/.exec(line.trim())
     if (!match || !caatz[Number(match[3])]) continue
     const [, post, user, index, active] = match
     if (!posts.has(post)) posts.set(post, new Map())
@@ -129,11 +130,14 @@ export function initCaatzReactions(main, topicId) {
   const mounted = new Map()
   let records = new Map()
   const cacheKey = 'fd_caatz_snapshot_v1_' + topicId
+  const acceptedKey = 'fd_caatz_accepted_v1_' + topicId + '_' + user
   let history = null
+  let accepted = []
   try {
     history = sessionStorage.getItem(cacheKey)
-    if (history !== null) records = readEvents(history)
+    accepted = (sessionStorage.getItem(acceptedKey) ?? '').split('\n').filter(line => /^\d+:\d+:\d+:[01]:[a-f0-9-]+$/.test(line))
   } catch {}
+  records = readEvents([history ?? '', ...accepted].join('\n'))
   let loaded = false
   let pending = false
   let reading = false
@@ -234,8 +238,8 @@ export function initCaatzReactions(main, topicId) {
     return [...emojis.values()].filter(users => users.has(user)).length
   }
 
-  async function readHistory() {
-    const { storage } = await api({ method: 'storage.get', app_id: appId, key })
+  async function readHistory(usePost = false) {
+    const { storage } = await api({ method: 'storage.get', app_id: appId, key }, usePost)
     const value = storage?.data?.[key]
     if (value === undefined) return null
     if (typeof value !== 'string') throw Error('Неизвестный формат реакций.')
@@ -246,14 +250,25 @@ export function initCaatzReactions(main, topicId) {
     if (pending || reading) return
     reading = true
     try {
-      const saved = await readHistory()
+      const [get, post] = await Promise.allSettled([readHistory(), readHistory(true)])
+      if (pending) return
+      if (get.status === 'rejected' && post.status === 'rejected') throw get.reason
+      const saved = [get, post].filter(result => typeof result.value === 'string')
+        .map(result => result.value).sort((a, b) => b.length - a.length)[0] ?? null
       if (saved === null && history) throw Error('Хранилище реакций временно не вернуло запись.')
       const next = saved ?? ''
       loaded = true
       if (next === history) return
       history = next
-      try { sessionStorage.setItem(cacheKey, history) } catch {}
-      records = readEvents(history)
+      if (accepted.length) {
+        const lines = new Set(history.split('\n').map(line => line.trim()))
+        accepted = accepted.filter(line => !lines.has(line))
+      }
+      try {
+        sessionStorage.setItem(cacheKey, history)
+        sessionStorage.setItem(acceptedKey, accepted.join('\n'))
+      } catch {}
+      records = readEvents([history, ...accepted].join('\n'))
       mounted.forEach((bar, id) => render(id, bar))
     } catch {
       if (history !== null) return
@@ -267,7 +282,7 @@ export function initCaatzReactions(main, topicId) {
   }
 
   async function save(id, index, bar) {
-    if (pending || !loaded || reading) return
+    if (pending || !loaded) return
     const status = bar.querySelector('.fd-caatz-status')
     const emojis = records.get(id) || new Map()
     const active = !emojis.get(index)?.has(user)
@@ -279,27 +294,15 @@ export function initCaatzReactions(main, topicId) {
     pending = true
     status.textContent = 'Сохраняю…'
     try {
-      const event = '\n' + [id, user, index, Number(active)].join(':')
+      const event = [id, user, index, Number(active), crypto.randomUUID()].join(':')
       await api({
         method: 'storage.set', app_id: appId, key, token: window.ForumAPITicket,
-        action: 'append', value: event,
+        action: 'append', value: '\n' + event,
       })
-      let saved = null
-      let savedRecords
-      for (const delay of [0, 350, 1000, 2000]) {
-        if (delay) await new Promise(resolve => setTimeout(resolve, delay))
-        saved = await readHistory().catch(() => null)
-        if (saved === null) continue
-        const next = readEvents(saved)
-        if (Boolean(next.get(id)?.get(index)?.has(user)) === active) {
-          savedRecords = next
-          break
-        }
-      }
-      if (!savedRecords) throw Error('Форум не подтвердил сохранение реакции.')
-      history = saved
-      try { sessionStorage.setItem(cacheKey, history) } catch {}
-      records = savedRecords
+      const prefix = [id, user, index, ''].join(':')
+      accepted = [...accepted.filter(line => !line.startsWith(prefix)), event]
+      try { sessionStorage.setItem(acceptedKey, accepted.join('\n')) } catch {}
+      records = readEvents([history ?? '', ...accepted].join('\n'))
       if (active) {
         recent = [index, ...recent.filter(saved => saved !== index)].slice(0, 12)
         try { localStorage.setItem(recentKey, JSON.stringify(recent)) } catch {}
@@ -315,6 +318,7 @@ export function initCaatzReactions(main, topicId) {
       status.textContent = 'Форум пока не подтвердил реакцию. Попробуйте ещё раз.'
     } finally {
       pending = false
+      void refresh()
     }
   }
 
