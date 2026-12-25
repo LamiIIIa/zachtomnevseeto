@@ -4,6 +4,7 @@ import './plugins/mission-board.js'
 import './styles/main.css'
 
 import { initCommon } from './components/common.js'
+import { initCaatzNotifications } from './components/post-components/caatz-notifications.js'
 import {
   applyStoredTheme,
   applyStoredViewportMode,
@@ -135,6 +136,7 @@ async function ensureForumStyles() {
 async function init() {
   const context = getPageContext()
   if (!context) return
+  initCaatzNotifications()
 
   try {
     await initI18n(context.root)

@@ -1,4 +1,5 @@
 import caatz from './caatz.json'
+import { notifyCaatzReaction } from './caatz-notifications.js'
 
 const appId = '16777213'
 const postId = /^p([1-9]\d*)$/
@@ -231,6 +232,7 @@ export function initCaatzReactions(main, topicId) {
       if (active) {
         recent = [index, ...recent.filter(saved => saved !== index)].slice(0, 12)
         try { localStorage.setItem(recentKey, JSON.stringify(recent)) } catch {}
+        void notifyCaatzReaction(bar.closest('.post'), index).catch(console.warn)
       }
       await refresh()
       if (active) {

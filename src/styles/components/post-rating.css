@@ -260,3 +260,4 @@
 .fd-caatz-person img { border-radius: 50%; object-fit: cover; }
 .fd-caatz-status { font-size: .85em; }
 .fd-caatz-status:empty { display: none; }
+.fd-caatz-notification-smile img { object-fit: contain; vertical-align: middle; }
