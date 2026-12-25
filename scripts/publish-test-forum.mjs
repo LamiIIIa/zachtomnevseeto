@@ -1,4 +1,5 @@
 import { patchTestStyle } from './test-forum-style.mjs'
+import { patchTestReputation } from './test-forum-reputation.mjs'
 import { chromium } from 'playwright'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -34,13 +35,14 @@ try{
  const cssUrl=mapping[cssName],jsUrl=mapping[jsName]
  const nextStyle=patchTestStyle(originalStyle,cssUrl)
  const baseHeader=originalHeader.includes('id="forum-local-loader"')?originalHeader:originalHeader+'\n<script id="forum-local-loader"></script>'
- const nextHeader=patchHeader(baseHeader,cssUrl,jsUrl,(manifest.criticalFonts||[]).map(f=>mapping[f]).filter(Boolean))
+ const nextHeader=patchTestReputation(patchHeader(baseHeader,cssUrl,jsUrl,(manifest.criticalFonts||[]).map(f=>mapping[f]).filter(Boolean)))
  try{
   await saveEditor(style,'form[content1]',nextStyle)
   await saveEditor(forms,'form[o_html_header]',nextHeader)
   await forms.goto(origin+'/admin_forms.php',{waitUntil:'domcontentloaded'})
   const savedHeader=await readEditor(forms,'form[o_html_header]')
   if(!savedHeader.includes(new URL(jsUrl).pathname)||!savedHeader.includes(new URL(cssUrl).pathname))throw Error('Test header readback missing published file paths')
+  if(patchTestReputation(savedHeader)!==savedHeader)throw Error('Test header readback is missing reputation configuration')
   const check=await context.newPage(),loadedScripts=[]
   check.on('request',request=>{if(request.resourceType()==='script')loadedScripts.push(request.url())})
   await check.goto(origin+'/?fd_verify='+manifest.revision+'-'+Date.now(),{waitUntil:'domcontentloaded'})
