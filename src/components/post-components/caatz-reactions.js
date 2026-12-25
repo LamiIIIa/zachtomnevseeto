@@ -153,7 +153,11 @@ export function initCaatzReactions(main, topicId) {
       bar.append(chip)
     }
     if (!user) return
-    const { panel, title } = togglePanel('fd-caatz-picker', '☺')
+    const status = create('span', 'fd-caatz-status')
+    status.setAttribute('role', 'status')
+    bar.append(status)
+    if (ownReactionCount(emojis) >= 3) return
+    const { panel, title } = togglePanel('fd-caatz-picker', '')
     title.setAttribute('aria-label', 'Добавить реакцию Caatz')
     const popup = create('div', 'fd-caatz-popover fd-caatz-palette')
     const search = create('input', 'fd-caatz-search')
@@ -194,10 +198,11 @@ export function initCaatzReactions(main, topicId) {
     panel.addEventListener('toggle', () => {
       if (panel.open) fill()
     })
-    const status = create('span', 'fd-caatz-status')
-    status.setAttribute('role', 'status')
     controls.insertBefore(panel, bar)
-    bar.append(status)
+  }
+
+  function ownReactionCount(emojis) {
+    return [...emojis.values()].filter(users => users.has(user)).length
   }
 
   async function refresh() {
@@ -211,10 +216,7 @@ export function initCaatzReactions(main, topicId) {
     const status = bar.querySelector('.fd-caatz-status')
     const emojis = records.get(id) || new Map()
     const active = !emojis.get(index)?.has(user)
-    if (active && [...emojis.values()].filter(users => users.has(user)).length >= 3) {
-      status.textContent = 'До трёх реакций на сообщение.'
-      return
-    }
+    if (active && ownReactionCount(emojis) >= 3) return
     if (!window.ForumAPITicket) {
       status.textContent = 'Обновите страницу, чтобы поставить реакцию.'
       return
