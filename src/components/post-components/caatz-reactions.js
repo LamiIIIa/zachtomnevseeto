@@ -234,13 +234,19 @@ export function initCaatzReactions(main, topicId) {
     return [...emojis.values()].filter(users => users.has(user)).length
   }
 
+  async function readHistory() {
+    const { storage } = await api({ method: 'storage.get', app_id: appId, key })
+    const value = storage?.data?.[key]
+    if (value === undefined) return null
+    if (typeof value !== 'string') throw Error('Неизвестный формат реакций.')
+    return value
+  }
+
   async function refresh() {
     if (pending || reading) return
     reading = true
     try {
-      const { storage } = await api({ method: 'storage.get', app_id: appId, key })
-      const next = storage?.data?.[key] || ''
-      if (typeof next !== 'string') throw Error('Неизвестный формат реакций.')
+      const next = await readHistory() ?? ''
       loaded = true
       if (next === history) return
       history = next
@@ -271,20 +277,29 @@ export function initCaatzReactions(main, topicId) {
     pending = true
     status.textContent = 'Сохраняю…'
     try {
-      const event = '\n' + [id, user, index, Number(active)].join(':')
+      const event = [id, user, index, Number(active)].join(':')
+      const params = {
+        method: 'storage.set', app_id: appId, key, token: window.ForumAPITicket,
+      }
+      const before = await readHistory()
       await api({
-        method: 'storage.set', app_id: appId, key, action: 'append', token: window.ForumAPITicket,
-        value: event,
+        ...params,
+        ...(before === null ? { value: event } : { action: 'append', value: '\n' + event }),
       })
-      history += event
+      const saved = await readHistory()
+      const savedRecords = readEvents(saved ?? '')
+      if (saved === null || Boolean(savedRecords.get(id)?.get(index)?.has(user)) !== active) {
+        throw Error('Форум не подтвердил сохранение реакции.')
+      }
+      history = saved
       try { sessionStorage.setItem(cacheKey, history) } catch {}
-      records = readEvents(history)
+      records = savedRecords
       if (active) {
         recent = [index, ...recent.filter(saved => saved !== index)].slice(0, 12)
         try { localStorage.setItem(recentKey, JSON.stringify(recent)) } catch {}
         void notifyCaatzReaction(bar.closest('.post'), index).catch(console.warn)
       }
-      render(id, bar)
+      mounted.forEach((mountedBar, post) => render(post, mountedBar))
       if (active) {
         try { await addForumPlus(bar.closest('.post'), id) } catch {
           bar.querySelector('.fd-caatz-status').textContent = 'Смайлик сохранён. Плюс не подтверждён.'
