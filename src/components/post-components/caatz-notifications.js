@@ -1,4 +1,4 @@
-import caatz from './caatz.json'
+import { smilies as caatz, smileName } from './reaction-smilies.js'
 
 const type = 'caatz_reaction'
 const smileSelector = '.fd-caatz-notification-smile'
@@ -10,7 +10,7 @@ function renderSmile(element) {
   if (!/^\d+$/.test(value) || !caatz[Number(value)]) return
   const image = document.createElement('img')
   image.src = caatz[Number(value)]
-  image.alt = 'Котик ' + (Number(value) + 1)
+  image.alt = smileName(Number(value))
   image.width = 24
   image.height = 24
   image.loading = 'lazy'

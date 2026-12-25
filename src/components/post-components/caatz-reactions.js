@@ -1,9 +1,9 @@
-import caatz from './caatz.json'
+import { smilies as caatz, isNaruto, smileName } from './reaction-smilies.js'
 import { notifyCaatzReaction } from './caatz-notifications.js'
 
 const appId = '16777213'
 const postId = /^p([1-9]\d*)$/
-const smileName = index => 'Котик ' + (index + 1)
+const unavailableSmilies = new Set()
 
 async function api(params) {
   const response = await fetch('/api.php', {
@@ -159,7 +159,7 @@ export function initCaatzReactions(main, topicId) {
     bar.append(status)
     if (ownReactionCount(emojis) >= 3) return
     const { panel, title } = togglePanel('fd-caatz-picker', '')
-    title.setAttribute('aria-label', 'Добавить реакцию Caatz')
+    title.setAttribute('aria-label', 'Добавить реакцию')
     const popup = create('div', 'fd-caatz-popover fd-caatz-palette')
     const search = create('input', 'fd-caatz-search')
     search.type = 'search'
@@ -171,13 +171,16 @@ export function initCaatzReactions(main, topicId) {
     function fill() {
       const query = search.value.trim().toLocaleLowerCase('ru')
       const matches = caatz.map((_, index) => index).filter(index => {
-        const name = smileName(index) + ' Caatz ' + (index + 1) + ' ' + caatz[index].split('/').pop()
-        return name.toLocaleLowerCase('ru').includes(query)
+        const category = isNaruto(index) ? 'Нарутосмайлы' : 'Caatz ' + (index + 1)
+        const name = smileName(index) + ' ' + category + ' ' + caatz[index].split('/').pop()
+        return !unavailableSmilies.has(index) && name.toLocaleLowerCase('ru').includes(query)
       })
       results.replaceChildren()
       function section(indices, label) {
+        indices = indices.filter(index => !unavailableSmilies.has(index))
         if (!indices.length) return
-        if (label) results.append(create('div', 'fd-caatz-section', label))
+        const heading = create('div', 'fd-caatz-section', label)
+        results.append(heading)
         const grid = create('div', 'fd-caatz-grid')
         for (const index of indices) {
           const choice = create('button')
@@ -185,14 +188,28 @@ export function initCaatzReactions(main, topicId) {
           choice.title = smileName(index)
           choice.setAttribute('aria-label', choice.title)
           choice.setAttribute('aria-pressed', String(emojis.get(index)?.has(user) || false))
-          choice.append(smile(index))
+          const image = smile(index)
+          image.addEventListener('error', () => {
+            unavailableSmilies.add(index)
+            results.querySelectorAll('[data-smile-index="' + index + '"]').forEach(button => {
+              const sectionGrid = button.parentElement
+              button.remove()
+              if (!sectionGrid.childElementCount) {
+                sectionGrid.previousElementSibling.remove()
+                sectionGrid.remove()
+              }
+            })
+          }, { once: true })
+          choice.dataset.smileIndex = index
+          choice.append(image)
           choice.addEventListener('click', () => void save(id, index, bar))
           grid.append(choice)
         }
         results.append(grid)
       }
+      section(matches.filter(isNaruto), 'Нарутосмайлы')
       if (!query) section(recent, 'Недавно использованные')
-      section(matches, query ? '' : 'Caatz')
+      section(matches.filter(index => !isNaruto(index)), 'Caatz')
       if (!matches.length) results.append(create('p', '', 'Смайлики не найдены.'))
     }
     search.addEventListener('input', fill)
