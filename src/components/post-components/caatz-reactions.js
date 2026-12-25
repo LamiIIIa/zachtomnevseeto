@@ -7,16 +7,19 @@ const postId = /^p([1-9]\d*)$/
 const unavailableSmilies = new Set()
 
 async function api(params) {
-  const response = await fetch('/api.php', {
-    method: 'POST',
+  const query = new URLSearchParams({ format: 'json', charset: 'utf-8', ...params })
+  const read = params.method === 'storage.get'
+  if (read) query.set('_', String(Date.now()))
+  const response = await fetch(read ? '/api.php?' + query : '/api.php', {
+    method: read ? 'GET' : 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
-    body: new URLSearchParams({ format: 'json', charset: 'utf-8', ...params }),
+    body: read ? undefined : query,
   })
   const data = await response.json()
   if (params.method === 'storage.get' && String(data.error?.code) === '404') return {}
-  if (!response.ok || !data.response) throw new Error('Хранилище реакций недоступно.')
+  if (!response.ok || data.error || !data.response) throw new Error('Хранилище реакций недоступно.')
   return data.response
 }
 
@@ -126,7 +129,13 @@ export function initCaatzReactions(main, topicId) {
   } catch {}
   const mounted = new Map()
   let records = new Map()
+  const cacheKey = 'fd_caatz_snapshot_v1_' + topicId
   let history = null
+  try {
+    history = sessionStorage.getItem(cacheKey)
+    if (history !== null) records = readEvents(history)
+  } catch {}
+  let loaded = false
   let pending = false
   let reading = false
 
@@ -233,8 +242,10 @@ export function initCaatzReactions(main, topicId) {
       const { storage } = await api({ method: 'storage.get', app_id: appId, key })
       const next = storage?.data?.[key] || ''
       if (typeof next !== 'string') throw Error('Неизвестный формат реакций.')
+      loaded = true
       if (next === history) return
       history = next
+      try { sessionStorage.setItem(cacheKey, history) } catch {}
       records = readEvents(history)
       mounted.forEach((bar, id) => render(id, bar))
     } catch {
@@ -249,7 +260,7 @@ export function initCaatzReactions(main, topicId) {
   }
 
   async function save(id, index, bar) {
-    if (pending || history === null || reading) return
+    if (pending || !loaded || reading) return
     const status = bar.querySelector('.fd-caatz-status')
     const emojis = records.get(id) || new Map()
     const active = !emojis.get(index)?.has(user)
@@ -267,6 +278,7 @@ export function initCaatzReactions(main, topicId) {
         value: event,
       })
       history += event
+      try { sessionStorage.setItem(cacheKey, history) } catch {}
       records = readEvents(history)
       if (active) {
         recent = [index, ...recent.filter(saved => saved !== index)].slice(0, 12)
