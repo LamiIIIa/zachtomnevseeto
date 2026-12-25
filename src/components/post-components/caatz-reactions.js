@@ -2,6 +2,7 @@ import caatz from './caatz.json'
 
 const appId = '16777213'
 const postId = /^p([1-9]\d*)$/
+const smileName = index => 'Котик ' + (index + 1)
 
 async function api(params) {
   const response = await fetch('/api.php', {
@@ -58,6 +59,26 @@ function togglePanel(className, label) {
   return { panel, title }
 }
 
+async function addForumPlus(post, id) {
+  if (!post || post.matches('.mylike') || post.querySelector('.mylike, .post-rating [title="Моя оценка"]')) return
+  const link = post.querySelector('.post-vote a[href*="relation.php"][href*="v=1"]')
+  if (!link) return
+  const url = new URL(link.href, location.href)
+  if (url.origin !== location.origin || url.pathname !== '/relation.php' ||
+      url.searchParams.get('id') !== id || url.searchParams.get('v') !== '1') return
+  url.searchParams.set('format', 'json')
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000) })
+  const result = await response.json()
+  if (!response.ok || result.error || result.response == null || !Number.isFinite(Number(result.response))) throw Error('Плюс не подтверждён.')
+  post.classList.add('mylike')
+  const count = post.querySelector('.post-rating p > a')
+  if (count) {
+    count.textContent = String(result.response)
+    count.title = 'Моя оценка'
+    count.classList.toggle('noNull', Number(result.response) > 0)
+  }
+}
+
 async function showUsers(body, users) {
   try {
     const identifiers = [...users]
@@ -95,6 +116,12 @@ export function initCaatzReactions(main, topicId) {
   main.dataset.caatzReady = 'true'
   const key = 'fd_caatz_reactions_v1_' + topicId
   const user = Number(window.UserID) > 1 ? String(window.UserID) : ''
+  const recentKey = 'fd_caatz_recent_v1_' + user
+  let recent = []
+  try {
+    const saved = JSON.parse(localStorage.getItem(recentKey) || '[]')
+    if (Array.isArray(saved)) recent = [...new Set(saved)].filter(index => Number.isInteger(index) && caatz[index]).slice(0, 12)
+  } catch {}
   const mounted = new Map()
   let records = new Map()
   let pending = true
@@ -102,36 +129,75 @@ export function initCaatzReactions(main, topicId) {
   function render(id, bar) {
     const emojis = records.get(id) || new Map()
     bar.replaceChildren()
+    const controls = bar.parentElement
+    controls.querySelector(':scope > .fd-caatz-picker')?.remove()
     for (const [index, users] of emojis) {
+      const own = users.has(user)
+      const chip = create('div', 'fd-caatz-item' + (own ? ' fd-caatz-mine' : ''))
       const { panel, title } = togglePanel('fd-caatz-chip', '')
-      title.append(smile(index), String(users.size))
-      title.setAttribute('aria-label', 'Кто поставил реакцию Caatz ' + (index + 1))
-      if (users.has(user)) title.classList.add('fd-caatz-mine')
+      if (own) {
+        const remove = create('button', 'fd-caatz-remove')
+        remove.type = 'button'
+        remove.title = 'Снять реакцию: ' + smileName(index)
+        remove.setAttribute('aria-label', remove.title)
+        remove.append(smile(index))
+        remove.addEventListener('click', () => void save(id, index, bar))
+        chip.append(remove)
+      } else title.append(smile(index))
+      title.append(String(users.size))
+      title.setAttribute('aria-label', 'Кто поставил реакцию «' + smileName(index) + '»')
       const list = create('div', 'fd-caatz-popover fd-caatz-people', 'Загрузка…')
       panel.append(list)
       panel.addEventListener('toggle', () => { if (panel.open) void showUsers(list, users) }, { once: true })
-      bar.append(panel)
+      chip.append(panel)
+      bar.append(chip)
     }
     if (!user) return
     const { panel, title } = togglePanel('fd-caatz-picker', '☺')
     title.setAttribute('aria-label', 'Добавить реакцию Caatz')
-    const grid = create('div', 'fd-caatz-popover fd-caatz-grid')
-    panel.append(grid)
-    panel.addEventListener('toggle', () => {
-      if (!panel.open || grid.children.length) return
-      caatz.forEach((_, index) => {
-        const choice = create('button')
-        choice.type = 'button'
-        choice.setAttribute('aria-label', 'Caatz ' + (index + 1))
-        choice.setAttribute('aria-pressed', String(emojis.get(index)?.has(user) || false))
-        choice.append(smile(index))
-        choice.addEventListener('click', () => void save(id, index, bar))
-        grid.append(choice)
+    const popup = create('div', 'fd-caatz-popover fd-caatz-palette')
+    const search = create('input', 'fd-caatz-search')
+    search.type = 'search'
+    search.placeholder = 'Поиск по названию'
+    search.setAttribute('aria-label', search.placeholder)
+    const results = create('div')
+    popup.append(search, results)
+    panel.append(popup)
+    function fill() {
+      const query = search.value.trim().toLocaleLowerCase('ru')
+      const matches = caatz.map((_, index) => index).filter(index => {
+        const name = smileName(index) + ' Caatz ' + (index + 1) + ' ' + caatz[index].split('/').pop()
+        return name.toLocaleLowerCase('ru').includes(query)
       })
+      results.replaceChildren()
+      function section(indices, label) {
+        if (!indices.length) return
+        if (label) results.append(create('div', 'fd-caatz-section', label))
+        const grid = create('div', 'fd-caatz-grid')
+        for (const index of indices) {
+          const choice = create('button')
+          choice.type = 'button'
+          choice.title = smileName(index)
+          choice.setAttribute('aria-label', choice.title)
+          choice.setAttribute('aria-pressed', String(emojis.get(index)?.has(user) || false))
+          choice.append(smile(index))
+          choice.addEventListener('click', () => void save(id, index, bar))
+          grid.append(choice)
+        }
+        results.append(grid)
+      }
+      if (!query) section(recent, 'Недавно использованные')
+      section(matches, query ? '' : 'Caatz')
+      if (!matches.length) results.append(create('p', '', 'Смайлики не найдены.'))
+    }
+    search.addEventListener('input', fill)
+    panel.addEventListener('toggle', () => {
+      if (panel.open) fill()
     })
     const status = create('span', 'fd-caatz-status')
     status.setAttribute('role', 'status')
-    bar.append(panel, status)
+    controls.insertBefore(panel, bar)
+    bar.append(status)
   }
 
   async function refresh() {
@@ -160,7 +226,16 @@ export function initCaatzReactions(main, topicId) {
         method: 'storage.set', app_id: appId, key, action: 'append', token: window.ForumAPITicket,
         value: '\n' + [id, user, index, Number(active)].join(':'),
       })
+      if (active) {
+        recent = [index, ...recent.filter(saved => saved !== index)].slice(0, 12)
+        try { localStorage.setItem(recentKey, JSON.stringify(recent)) } catch {}
+      }
       await refresh()
+      if (active) {
+        try { await addForumPlus(bar.closest('.post'), id) } catch {
+          bar.querySelector('.fd-caatz-status').textContent = 'Смайлик сохранён. Плюс не подтверждён.'
+        }
+      }
     } catch {
       status.textContent = 'Не удалось подтвердить реакцию. Обновите страницу.'
     } finally {
@@ -174,20 +249,32 @@ export function initCaatzReactions(main, topicId) {
       const target = post.querySelector('.post-vote') || post.querySelector('.post-rating')
       if (!id || !target || mounted.get(id)?.isConnected) continue
       const bar = create('div', 'fd-caatz-reactions')
-      target.after(bar)
+      const controls = create('div', 'fd-caatz-controls')
+      const rating = post.querySelector('.post-rating')
+      const vote = post.querySelector('.post-vote')
+      if (rating && vote && rating.parentElement === vote.parentElement) {
+        rating.before(controls)
+        controls.append(rating, vote, bar)
+      } else if (rating && !vote) {
+        rating.before(controls)
+        controls.append(rating, bar)
+      } else {
+        target.after(controls)
+        controls.append(bar)
+      }
       mounted.set(id, bar)
       render(id, bar)
     }
   }
 
   main.addEventListener('toggle', event => {
-    if (!event.target.open || !event.target.closest('.fd-caatz-reactions')) return
-    main.querySelectorAll('.fd-caatz-reactions details[open]').forEach(panel => {
+    if (!event.target.open || !event.target.closest('.fd-caatz-controls')) return
+    main.querySelectorAll('.fd-caatz-controls details[open]').forEach(panel => {
       if (panel !== event.target) panel.open = false
     })
   }, true)
   document.addEventListener('click', event => {
-    if (!event.target.closest?.('.fd-caatz-reactions')) main.querySelectorAll('.fd-caatz-reactions details[open]').forEach(panel => { panel.open = false })
+    if (!event.target.closest?.('.fd-caatz-controls')) main.querySelectorAll('.fd-caatz-controls details[open]').forEach(panel => { panel.open = false })
   })
   mount()
   void refresh().then(() => { pending = false }).catch(() => {
