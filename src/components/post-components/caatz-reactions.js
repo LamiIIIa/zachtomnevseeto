@@ -148,6 +148,7 @@ export function initCaatzReactions(main, topicId) {
 
   function render(id, bar) {
     const emojis = records.get(id) || new Map()
+    const canAdd = user && reactionPostAuthor(bar.closest('.post')) !== Number(user) && ownReactionCount(emojis) < 3
     bar.replaceChildren()
     const controls = bar.parentElement
     controls.querySelector(':scope > .fd-caatz-picker')?.remove()
@@ -155,14 +156,14 @@ export function initCaatzReactions(main, topicId) {
       const own = users.has(user)
       const chip = create('div', 'fd-caatz-item' + (own ? ' fd-caatz-mine' : ''))
       const { panel, title } = togglePanel('fd-caatz-chip', '')
-      if (own) {
-        const remove = create('button', 'fd-caatz-remove')
-        remove.type = 'button'
-        remove.title = 'Снять реакцию: ' + smileName(index)
-        remove.setAttribute('aria-label', remove.title)
-        remove.append(smile(index))
-        remove.addEventListener('click', () => void save(id, index, bar))
-        chip.append(remove)
+      if (own || canAdd) {
+        const toggle = create('button', 'fd-caatz-toggle')
+        toggle.type = 'button'
+        toggle.title = (own ? 'Снять реакцию: ' : 'Добавить реакцию: ') + smileName(index)
+        toggle.setAttribute('aria-label', toggle.title)
+        toggle.append(smile(index))
+        toggle.addEventListener('click', () => void save(id, index, bar))
+        chip.append(toggle)
       } else title.append(smile(index))
       title.append(String(users.size))
       title.setAttribute('aria-label', 'Кто поставил реакцию «' + smileName(index) + '»')
@@ -176,7 +177,7 @@ export function initCaatzReactions(main, topicId) {
     const status = create('span', 'fd-caatz-status')
     status.setAttribute('role', 'status')
     bar.append(status)
-    if (reactionPostAuthor(bar.closest('.post')) === Number(user) || ownReactionCount(emojis) >= 3) return
+    if (!canAdd) return
     const { panel, title } = togglePanel('fd-caatz-picker', '')
     title.setAttribute('aria-label', 'Добавить реакцию')
     const popup = create('div', 'fd-caatz-popover fd-caatz-palette')
