@@ -212,6 +212,7 @@
 .fd-caatz-picker > summary:is(:hover, :focus-visible)::before,
 .fd-caatz-picker[open] > summary::before { background: var(--color-hover, var(--color-link)); }
 .fd-caatz-item {
+  position: relative;
   display: flex;
   align-items: center;
   padding: 3px 8px;
@@ -220,6 +221,7 @@
   background: var(--color-qv);
   border-radius: 16px;
 }
+.fd-caatz-controls .fd-caatz-chip { position: static; }
 .fd-caatz-item summary { border: 0; padding: 0; }
 .fd-caatz-toggle {
   display: grid;
@@ -246,6 +248,7 @@
   background: var(--color-forum, #f5f1f1);
   box-shadow: 0 5px 16px #0003;
 }
+.fd-caatz-people { top: 100%; }
 .fd-caatz-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
 .fd-caatz-search {
   box-sizing: border-box;

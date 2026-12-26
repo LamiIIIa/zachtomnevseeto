@@ -169,7 +169,29 @@ export function initCaatzReactions(main, topicId) {
       title.setAttribute('aria-label', 'Кто поставил реакцию «' + smileName(index) + '»')
       const list = create('div', 'fd-caatz-popover fd-caatz-people', 'Загрузка…')
       panel.append(list)
-      panel.addEventListener('toggle', () => { if (panel.open) void showUsers(list, users) }, { once: true })
+      let openedByHover = false
+      let loadedProfiles = false
+      panel.addEventListener('toggle', () => {
+        if (!panel.open) {
+          openedByHover = false
+        } else if (!loadedProfiles) {
+          loadedProfiles = true
+          void showUsers(list, users)
+        }
+      })
+      chip.addEventListener('pointerenter', event => {
+        if (event.pointerType !== 'mouse' || panel.open) return
+        openedByHover = true
+        panel.open = true
+      })
+      chip.addEventListener('pointerleave', () => {
+        if (openedByHover) panel.open = false
+      })
+      title.addEventListener('click', event => {
+        if (!openedByHover || !panel.open) return
+        event.preventDefault()
+        openedByHover = false
+      })
       chip.append(panel)
       bar.append(chip)
     }
