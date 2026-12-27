@@ -166,6 +166,7 @@ export async function packageAssets(dir = 'dist') {
     ['forum-extras-bootstrap', '32884.js', bootstrapSource()],
     ['forum-prepaint', '81955.js', prepaintSource()],
     ['forum-background', '35075.js', backgroundSource()],
+    ['turn-vitals', '18791.js', await readFile('src/plugins/compat/turn-vitals.js', 'utf8')],
   ]
   for (const [id, fixedFile, code] of fixedExtras) {
     const source = code.replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
