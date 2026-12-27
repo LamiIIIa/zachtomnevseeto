@@ -1,4 +1,4 @@
-// mubb-battle-assistant ver 79
+// mubb-battle-assistant ver 80
 (function () {
   'use strict';
 /* TECHNIQUE_TAGS_START */
@@ -373,14 +373,19 @@ function npcCatalog(doc, base, topicId) {
     if (row.cells.length < 2) return;
     var type = row.cells[0].textContent.replace(/\s+/g, ' ').trim();
     if (!type || /\u0430\u0440\u0445\u0438\u0432/i.test(type)) return;
-    Array.prototype.forEach.call(row.cells[1].querySelectorAll('a[href]'), function (link) {
-      var url; try { url = new URL(link.getAttribute('href'), base); } catch (_) { return; }
-      var match = url.hash.match(/^#p(\d+)$/);
-      if (url.origin !== new URL(base).origin || url.searchParams.get('id') !== String(topicId) || !match || seen[match[1]]) return;
+    Array.prototype.forEach.call(row.querySelectorAll('td:not(:first-child) a[href], th:not(:first-child) a[href]'), function (link) {
+      var url; try { url = new URL(link.getAttribute('href'), new URL('/viewtopic.php?id=' + topicId, base)); } catch (_) { return; }
+      var hash = url.hash.match(/^#p(\d+)$/);
+      var linkedTopic = url.searchParams.get('id');
+      var pid = url.searchParams.get('pid');
+      var postId = pid || (hash && hash[1]);
+      if (url.origin !== new URL(base).origin || url.pathname !== '/viewtopic.php' || !/^\d+$/.test(postId || '') || seen[postId]) return;
+      if (linkedTopic !== String(topicId) && (linkedTopic || !pid)) return;
+      if (pid && hash && pid !== hash[1]) return;
       var name = link.textContent.replace(/\s+/g, ' ').trim();
       if (!name) return;
-      seen[match[1]] = true;
-      items.push({ id: 'npc:' + match[1], postId: match[1], topicId: String(topicId), name: name, type: type, npc: true, url: url.href });
+      seen[postId] = true;
+      items.push({ id: 'npc:' + postId, postId: postId, topicId: String(topicId), name: name, type: type, npc: true, url: url.href });
     });
   });
   return items;
@@ -1081,6 +1086,16 @@ function npcHtmlCode(node) {
     return akatsukiNetwork().document(url, force);
   }
 
+  var characterListRequest = 0;
+  var npcListRequest = 0;
+  var listRefreshSerial = 0;
+
+  function loadCharacterListDocument(url, force) {
+    if (!force || typeof CONFIG.documentLoader === 'function') return loadDocument(url, force);
+    var freshUrl = new URL(url);
+    freshUrl.searchParams.set('aba_fresh', Date.now() + '-' + (++listRefreshSerial));
+    return loadDocument(freshUrl.href, true);
+  }
 
   function forumUrl(page) {
     return BASE_URL + '/viewforum.php?id=' + CHARACTER_FORUM_ID + (page > 1 ? '&p=' + page : '');
@@ -1129,16 +1144,16 @@ function npcHtmlCode(node) {
   }
 
   function loadCharacters(force) {
-    if (force) {
-      state.characters = [];
-    }
+    var request = ++characterListRequest;
     setStatus('\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0441\u043f\u0438\u0441\u043a\u0430 \u043b\u0438\u0447\u043d\u044b\u0445 \u0434\u0435\u043b\u2026', 'loading');
-    return loadDocument(forumUrl(1), force).then(function (first) {
+    return loadCharacterListDocument(forumUrl(1), force).then(function (first) {
+      if (request !== characterListRequest) return [];
       var requests = [actorResolve(first)];
       var pages = lastForumPage(first);
-      for (var page = 2; page <= Math.min(pages, 50); page += 1) requests.push(loadDocument(forumUrl(page), force));
+      for (var page = 2; page <= pages; page += 1) requests.push(loadCharacterListDocument(forumUrl(page), force));
       return actorAll(requests);
     }).then(function (documents) {
+      if (request !== characterListRequest) return state.characters;
       var items = {};
       documents.forEach(function (doc) {
         parseTopicLinks(doc).forEach(function (item) { items[item.id] = item; });
@@ -1150,8 +1165,9 @@ function npcHtmlCode(node) {
       setStatus('\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043b\u0438\u0447\u043d\u043e\u0435 \u0434\u0435\u043b\u043e \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430.', '');
       return state.characters;
     }).catch(function (error) {
+      if (request !== characterListRequest) return state.characters;
       setStatus('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u043b\u0438\u0447\u043d\u044b\u0435 \u0434\u0435\u043b\u0430: ' + error.message, 'error');
-      return [];
+      return state.characters;
     });
   }
 
@@ -5232,14 +5248,25 @@ function npcHtmlCode(node) {
   }
 
   function loadNpcCharacters(force) {
-    if (state.npcLoading) return state.npcLoading;
+    if (state.npcLoading && !force) return state.npcLoading;
     if (state.npcs && !force) { fillCharacters(); return actorResolve(state.npcs); }
-    state.npcLoading = loadDocument(topicUrl(CONFIG.npcTopicId || 502), force).then(function (doc) {
-      state.npcs = npcCatalog(doc, BASE_URL, CONFIG.npcTopicId || 502);
+    var request = ++npcListRequest;
+    var topicId = CONFIG.npcTopicId || 502;
+    state.npcLoading = loadCharacterListDocument(topicUrl(topicId), force).then(function (doc) {
+      if (request !== npcListRequest) return state.npcs;
+      state.npcs = npcCatalog(doc, BASE_URL, topicId);
       var types = Array.from(new Set(state.npcs.map(function (item) { return item.type; })));
+      var selectedType = state.nodes.npcType.value;
       state.nodes.npcType.innerHTML = '<option value="">\u0412\u0441\u0435 \u0442\u0438\u043f\u044b \u041d\u041f\u0421</option>' + types.map(function (type) { return '<option>' + escapeHtml(type) + '</option>'; }).join('');
+      if (types.indexOf(selectedType) !== -1) state.nodes.npcType.value = selectedType;
       fillCharacters(); return state.npcs;
-    }).catch(function (error) { setStatus('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u041d\u041f\u0421: ' + error.message, 'error'); return []; }).then(function (items) { state.npcLoading = null; return items; });
+    }).catch(function (error) {
+      if (request === npcListRequest) setStatus('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u041d\u041f\u0421: ' + error.message, 'error');
+      return state.npcs || [];
+    }).then(function (items) {
+      if (request === npcListRequest) state.npcLoading = null;
+      return items;
+    });
     return state.npcLoading;
   }
   function fillCharacters() {
