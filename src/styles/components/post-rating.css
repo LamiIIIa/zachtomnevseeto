@@ -1,5 +1,10 @@
 /* viewtopic post rating
 ------------------------------------------------------------------------------------*/
+.post .post-rating {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .post .container {
   display: flex;
   flex-direction: row;
